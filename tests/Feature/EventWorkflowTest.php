@@ -18,8 +18,70 @@ test('office add event page presents the event form as a standalone page', funct
         ->assertOk()
         ->assertSee('od-add-event-page')
         ->assertSee('id="venue-request-form"', false)
-        ->assertSee('All offices')
+        ->assertSee('All administrative offices')
+        ->assertDontSee('<textarea name="description"', false)
         ->assertSee('Back to Dashboard');
+});
+
+test('office request form separates administrative offices from their suboffices', function () {
+    $requestingOffice = User::factory()->create([
+        'name' => 'Office of the President',
+        'email' => 'op@psu.local',
+        'role' => 'office',
+        'campus' => User::UNIVERSITY_OFFICES,
+    ]);
+    $subOffice = User::factory()->create([
+        'name' => 'Presidential Management and Liaison Office',
+        'email' => 'pmlo@psu.local',
+        'role' => 'office_viewer',
+        'parent_office_id' => $requestingOffice->id,
+    ]);
+    $otherParent = User::factory()->create([
+        'name' => 'Office of the Vice President for Research',
+        'role' => 'office',
+    ]);
+    $otherSubOffice = User::factory()->create([
+        'name' => 'Unrelated Research Suboffice',
+        'role' => 'office_viewer',
+        'parent_office_id' => $otherParent->id,
+    ]);
+
+    $this->actingAs($requestingOffice)
+        ->get(route('office.add-event'))
+        ->assertOk()
+        ->assertSee('Administrative Offices')
+        ->assertSee('Suboffices')
+        ->assertSee('All administrative offices')
+        ->assertSee('All suboffices')
+        ->assertSee('data-notify-all="administrative"', false)
+        ->assertSee('data-notify-all="suboffices"', false)
+        ->assertSee($subOffice->name)
+        ->assertSee($subOffice->email)
+        ->assertDontSee($otherSubOffice->name);
+
+    $start = now()->addDays(5)->setTime(9, 0);
+    $this->post(route('office.request'), [
+        'title' => 'Suboffice notification option',
+        'venue_name' => 'Lingayen Hall',
+        'campus' => 'Lingayen Campus',
+        'notify_offices' => [$subOffice->id],
+        'start_datetime' => $start->format('Y-m-d\TH:i'),
+        'end_datetime' => $start->copy()->addHour()->format('Y-m-d\TH:i'),
+    ])->assertRedirect(route('office.request-status'));
+
+    $event = EventRequest::where('title', 'Suboffice notification option')->firstOrFail();
+    expect($event->recipients()->pluck('users.id')->all())->toBe([$subOffice->id]);
+
+    $this->from(route('office.add-event'))->post(route('office.request'), [
+        'title' => 'Unrelated suboffice notification option',
+        'venue_name' => 'Lingayen Hall',
+        'campus' => 'Lingayen Campus',
+        'notify_offices' => [$otherSubOffice->id],
+        'start_datetime' => $start->copy()->addDays(2)->format('Y-m-d\TH:i'),
+        'end_datetime' => $start->copy()->addDays(2)->addHour()->format('Y-m-d\TH:i'),
+    ])->assertRedirect(route('office.add-event'))
+        ->assertSessionHasErrors('notify_offices.0');
+    $this->assertDatabaseMissing('event_requests', ['title' => 'Unrelated suboffice notification option']);
 });
 
 test('office request status page presents request status as a standalone page', function () {

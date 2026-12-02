@@ -34,8 +34,12 @@ class PlanningOfficeController extends Controller
         $offices = User::where('role', 'office')
             ->orderBy('name')
             ->get(['id', 'name', 'email']);
+        $subOffices = User::where('role', 'office_viewer')
+            ->with('parentOffice:id,name')
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'parent_office_id']);
 
-        return view('superadmin.add-event', compact('venueOptions', 'offices'));
+        return view('superadmin.add-event', compact('venueOptions', 'offices', 'subOffices'));
     }
 
     public function storeEvent(
@@ -87,7 +91,7 @@ class PlanningOfficeController extends Controller
             'notify_offices.*' => [
                 'integer',
                 'distinct',
-                Rule::exists('users', 'id')->where(fn ($query) => $query->where('role', 'office')),
+                Rule::exists('users', 'id')->where(fn ($query) => $query->whereIn('role', ['office', 'office_viewer'])),
             ],
             'start_datetime' => ['required', 'date'],
             'end_datetime' => ['required', 'date', 'after:start_datetime'],

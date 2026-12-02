@@ -337,18 +337,40 @@
 
                     <fieldset class="od-audience" data-notify-offices>
                         <legend class="od-label">Notify offices when approved</legend>
-                        <p class="od-hint">Selected offices will be notified after approval and see the event on their calendar.</p>
+                        <p class="od-hint">Selected calendars will show the event after approval. Administrative offices will also receive a notification.</p>
                         <div class="od-audience__options">
-                            <label class="od-audience__option">
-                                <input type="checkbox" data-notify-all />
-                                <span><strong>All offices</strong><small>Notify every office account.</small></span>
-                            </label>
-                            @foreach($offices as $office)
+                            <section class="od-audience__section" aria-label="Administrative Offices">
+                                <h3 class="od-audience__section-title">Administrative Offices</h3>
                                 <label class="od-audience__option">
-                                    <input type="checkbox" name="notify_offices[]" value="{{ $office->id }}" data-notify-office {{ in_array((string) $office->id, array_map('strval', (array) old('notify_offices', [])), true) ? 'checked' : '' }} />
-                                    <span><strong>{{ $office->name }}</strong><small>{{ $office->email }}</small></span>
+                                    <input type="checkbox" data-notify-all="administrative" />
+                                    <span><strong>All administrative offices</strong><small>Select every administrative office.</small></span>
                                 </label>
-                            @endforeach
+                                <div class="od-audience__options">
+                                    @foreach($offices as $office)
+                                        <label class="od-audience__option">
+                                            <input type="checkbox" name="notify_offices[]" value="{{ $office->id }}" data-notify-office="administrative" {{ in_array((string) $office->id, array_map('strval', (array) old('notify_offices', [])), true) ? 'checked' : '' }} />
+                                            <span><strong>{{ $office->name }}</strong><small>{{ $office->email }}</small></span>
+                                        </label>
+                                    @endforeach
+                                </div>
+                            </section>
+                            @if($subOffices->isNotEmpty())
+                                <section class="od-audience__section" aria-label="Suboffices">
+                                    <h3 class="od-audience__section-title">Suboffices</h3>
+                                    <label class="od-audience__option">
+                                        <input type="checkbox" data-notify-all="suboffices" />
+                                        <span><strong>All suboffices</strong><small>Select every suboffice under {{ $user->name }}.</small></span>
+                                    </label>
+                                    <div class="od-audience__options">
+                                        @foreach($subOffices as $subOffice)
+                                            <label class="od-audience__option">
+                                                <input type="checkbox" name="notify_offices[]" value="{{ $subOffice->id }}" data-notify-office="suboffices" {{ in_array((string) $subOffice->id, array_map('strval', (array) old('notify_offices', [])), true) ? 'checked' : '' }} />
+                                                <span><strong>{{ $subOffice->name }}</strong><small>{{ $subOffice->email }} · {{ $subOffice->parentOffice->name }}</small></span>
+                                            </label>
+                                        @endforeach
+                                    </div>
+                                </section>
+                            @endif
                         </div>
                     </fieldset>
 
@@ -387,11 +409,6 @@
                         </div>
                         <div id="availability-details" class="od-avail__details hidden"></div>
                     </div>
-
-                    <label class="od-field">
-                        <span class="od-label">Description</span>
-                        <textarea name="description" rows="4" class="od-input">{{ old('description') }}</textarea>
-                    </label>
 
                     <label class="od-field">
                         <span class="od-label">Supporting Documents</span>
@@ -676,24 +693,26 @@
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             document.querySelectorAll('[data-notify-offices]').forEach(function (group) {
-                var selectAll = group.querySelector('[data-notify-all]');
-                var officeCheckboxes = Array.from(group.querySelectorAll('[data-notify-office]'));
+                group.querySelectorAll('[data-notify-all]').forEach(function (selectAll) {
+                    var category = selectAll.getAttribute('data-notify-all');
+                    var officeCheckboxes = Array.from(group.querySelectorAll('[data-notify-office="' + category + '"]'));
 
-                function updateSelectAll() {
-                    selectAll.checked = officeCheckboxes.length > 0
-                        && officeCheckboxes.every(function (checkbox) { return checkbox.checked; });
-                    selectAll.disabled = officeCheckboxes.length === 0;
-                }
+                    function updateSelectAll() {
+                        selectAll.checked = officeCheckboxes.length > 0
+                            && officeCheckboxes.every(function (checkbox) { return checkbox.checked; });
+                        selectAll.disabled = officeCheckboxes.length === 0;
+                    }
 
-                selectAll.addEventListener('change', function () {
-                    officeCheckboxes.forEach(function (checkbox) {
-                        checkbox.checked = selectAll.checked;
+                    selectAll.addEventListener('change', function () {
+                        officeCheckboxes.forEach(function (checkbox) {
+                            checkbox.checked = selectAll.checked;
+                        });
                     });
+                    officeCheckboxes.forEach(function (checkbox) {
+                        checkbox.addEventListener('change', updateSelectAll);
+                    });
+                    updateSelectAll();
                 });
-                officeCheckboxes.forEach(function (checkbox) {
-                    checkbox.addEventListener('change', updateSelectAll);
-                });
-                updateSelectAll();
             });
 
             var calendarPanel = document.getElementById('calendar-panel');

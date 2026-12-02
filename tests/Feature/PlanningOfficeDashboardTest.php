@@ -41,7 +41,8 @@ test('planning office can add an approved event directly', function () {
     $response->assertOk()
         ->assertSee('Add Event')
         ->assertSee('Planning Office entries are approved immediately.')
-        ->assertSee('All offices');
+        ->assertSee('All administrative offices')
+        ->assertDontSee('<textarea name="description"', false);
 
     $start = now()->addDays(5)->setTime(9, 0);
     $end = $start->copy()->addDay()->setTime(17, 0);
@@ -54,7 +55,6 @@ test('planning office can add an approved event directly', function () {
         'is_university_wide' => '1',
         'start_datetime' => $start->format('Y-m-d\TH:i'),
         'end_datetime' => $end->format('Y-m-d\TH:i'),
-        'description' => 'Direct planning office entry.',
     ])
         ->assertOk()
         ->assertSee('Event added successfully')
@@ -112,6 +112,57 @@ test('planning office can add an event to selected offices calendars and notify 
     $this->actingAs($this->planning)->get(route('planning_office.dashboard'))
         ->assertOk()
         ->assertSee('ICTMO Calendar Notice');
+});
+
+test('planning office can select a parent office suboffice as an event recipient', function () {
+    $parentOffice = User::factory()->create([
+        'name' => 'Office of the President',
+        'email' => 'op@psu.local',
+        'role' => 'office',
+    ]);
+    $subOffice = User::factory()->create([
+        'name' => 'Presidential Management and Liaison Office',
+        'email' => 'pmlo@psu.local',
+        'role' => 'office_viewer',
+        'parent_office_id' => $parentOffice->id,
+    ]);
+    $otherParentOffice = User::factory()->create([
+        'name' => 'Office of the Vice President for Research',
+        'role' => 'office',
+    ]);
+    $otherSubOffice = User::factory()->create([
+        'name' => 'Research and Development Office',
+        'role' => 'office_viewer',
+        'parent_office_id' => $otherParentOffice->id,
+    ]);
+
+    $this->actingAs($this->planning)
+        ->get(route('planning_office.add-event'))
+        ->assertOk()
+        ->assertSee($parentOffice->name)
+        ->assertSee($subOffice->name)
+        ->assertSee($otherSubOffice->name)
+        ->assertSee('Administrative Offices')
+        ->assertSee('Suboffices')
+        ->assertSee('All administrative offices')
+        ->assertSee('All suboffices')
+        ->assertSee('data-notify-all="administrative"', false)
+        ->assertSee('data-notify-all="suboffices"', false)
+        ->assertSee('name="notify_offices[]" value="' . $subOffice->id . '"', false);
+
+    $start = now()->addDays(6)->setTime(9, 0);
+    $this->post(route('planning_office.events.store'), [
+        'title' => 'PMLO Calendar Notice',
+        'venue_name' => 'Lingayen Hall',
+        'campus' => 'Lingayen Campus',
+        'is_university_wide' => '0',
+        'notify_offices' => [$subOffice->id],
+        'start_datetime' => $start->format('Y-m-d\TH:i'),
+        'end_datetime' => $start->copy()->addHour()->format('Y-m-d\TH:i'),
+    ])->assertRedirect(route('planning_office.add-event'));
+
+    $event = EventRequest::where('title', 'PMLO Calendar Notice')->firstOrFail();
+    expect($event->recipients()->pluck('users.id')->all())->toBe([$subOffice->id]);
 });
 
 test('office event recipients are notified and see the event only after approval', function () {

@@ -171,6 +171,49 @@ test('calendar viewer sees an approved event notified to its parent office', fun
     ->assertHeader('content-disposition', 'inline; filename=notified-office-memo.pdf');
 });
 
+test('calendar viewer sees events notified directly to its suboffice account', function () {
+    Storage::fake('public');
+    Storage::disk('public')->put('event-documents/suboffice-memo.pdf', 'suboffice memo');
+
+    $viewer = officeCalendarViewer();
+    $sibling = User::create([
+        'name' => 'Information Communication Technology Management Office',
+        'email' => 'ictmo@psu.local',
+        'password' => Hash::make('Office@123'),
+        'role' => 'office_viewer',
+        'parent_office_id' => $viewer->parent_office_id,
+    ]);
+    $event = officeViewerEvent([
+        'name' => 'Planning Office',
+        'email' => 'planning@psu.local',
+        'title' => 'Suboffice-only calendar notice',
+        'digital_documents' => ['event-documents/suboffice-memo.pdf'],
+    ]);
+    $event->recipients()->attach($viewer->id);
+
+    $response = $this->actingAs($viewer)
+        ->get(route('office.viewer-calendar'))
+        ->assertOk()
+        ->assertSee('Suboffice-only calendar notice');
+    expect($response->viewData('events')->pluck('title')->all())
+        ->toContain('Suboffice-only calendar notice');
+
+    $this->get(route('office.viewer-calendar.documents.show', [
+        'event' => $event,
+        'documentIndex' => 1,
+    ]))->assertOk()
+        ->assertHeader('content-disposition', 'inline; filename=suboffice-memo.pdf');
+
+    $this->actingAs($sibling)
+        ->get(route('office.viewer-calendar'))
+        ->assertOk()
+        ->assertDontSee('Suboffice-only calendar notice');
+    $this->get(route('office.viewer-calendar.documents.show', [
+        'event' => $event,
+        'documentIndex' => 1,
+    ]))->assertNotFound();
+});
+
 test('calendar viewers cannot submit requests or enter office and Planning dashboards', function () {
     $viewer = officeCalendarViewer();
     $event = officeViewerEvent(['status' => 'pending']);

@@ -165,6 +165,11 @@ class OfficeController extends Controller
             ->where('id', '!=', $user->id)
             ->orderBy('name')
             ->get(['id', 'name', 'email']);
+        $subOffices = User::where('role', 'office_viewer')
+            ->where('parent_office_id', $user->id)
+            ->with('parentOffice:id,name')
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'parent_office_id']);
 
         // ---- Recent activity log ----
         $recentActivity = ActivityLog::where('email', $email)->latest()->limit(8)->get();
@@ -195,6 +200,7 @@ class OfficeController extends Controller
             'recentActivity',
             'venueOptions',
             'offices',
+            'subOffices',
             'requestHistoryControls'
         ));
     }
@@ -354,7 +360,11 @@ class OfficeController extends Controller
             'notify_offices.*' => [
                 'integer',
                 'distinct',
-                Rule::exists('users', 'id')->where(fn ($query) => $query->where('role', 'office')),
+                Rule::exists('users', 'id')->where(fn ($query) => $query->where(fn ($roles) => $roles
+                    ->where('role', 'office')
+                    ->orWhere(fn ($subOffices) => $subOffices
+                        ->where('role', 'office_viewer')
+                        ->where('parent_office_id', Auth::id())))),
             ],
             'start_datetime' => 'required|date',
             'end_datetime' => 'required|date|after:start_datetime',

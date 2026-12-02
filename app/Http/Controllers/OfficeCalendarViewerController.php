@@ -17,7 +17,7 @@ class OfficeCalendarViewerController extends Controller
             ->where(fn ($query) => $query
                 ->where('email', $parentOffice->email)
                 ->orWhere('is_university_wide', true)
-                ->orWhereHas('recipients', fn ($recipients) => $recipients->whereKey($parentOffice->id)))
+                ->orWhereHas('recipients', fn ($recipients) => $recipients->whereKey([$parentOffice->id, $viewer->id])))
             ->orderBy('start_datetime')
             ->get()
             ->map(fn (EventRequest $event) => [
@@ -52,7 +52,7 @@ class OfficeCalendarViewerController extends Controller
             $event->status === 'approved'
                 && ($event->email === $parentOffice->email
                     || $event->is_university_wide
-                    || $event->recipients()->whereKey($parentOffice->id)->exists()),
+                    || $event->recipients()->whereKey([$parentOffice->id, Auth::id()])->exists()),
             404
         );
 
