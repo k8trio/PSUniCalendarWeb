@@ -7,6 +7,7 @@ use App\Models\PlanningOfficeAdvisory;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class OfficeCalendarViewerController extends Controller
@@ -48,6 +49,12 @@ class OfficeCalendarViewerController extends Controller
             ->whereHas('recipients', fn ($recipients) => $recipients->whereKey([$parentOffice->id, $viewer->id]))
             ->orderByDesc('created_at')
             ->get();
+        $advisoryNotifications = $viewer->notifiedAdvisories()
+            ->orderByDesc('planning_office_advisories.created_at')
+            ->get();
+        $unreadAdvisoryNotifications = $advisoryNotifications
+            ->filter(fn (PlanningOfficeAdvisory $advisory) => $advisory->pivot->read_at === null)
+            ->values();
         $events = $events
             ->concat($advisories->map(fn (PlanningOfficeAdvisory $advisory) => [
                 'title' => 'Advisory: ' . $advisory->subject,
@@ -72,7 +79,27 @@ class OfficeCalendarViewerController extends Controller
             ->sortBy(fn (array $event) => Carbon::parse($event['start'])->getTimestamp())
             ->values();
 
-        return view('office.calendar-viewer', compact('viewer', 'parentOffice', 'events', 'advisories'));
+        return view('office.calendar-viewer', compact(
+            'viewer',
+            'parentOffice',
+            'events',
+            'advisories',
+            'advisoryNotifications',
+            'unreadAdvisoryNotifications'
+        ));
+    }
+
+    public function markAdvisoryNotificationsRead()
+    {
+        DB::table('planning_office_advisory_recipients')
+            ->where('user_id', Auth::id())
+            ->whereNull('read_at')
+            ->update([
+                'read_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+        return redirect()->route('office.viewer-calendar');
     }
 
     public function eventDocument(EventRequest $event, int $documentIndex)

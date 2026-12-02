@@ -28,6 +28,8 @@ Route::middleware(['auth', 'role:office_viewer'])->prefix('office/calendar-view'
         ->name('office.viewer-calendar.documents.show');
     Route::get('/advisories/{advisory}/memo', [OfficeCalendarViewerController::class, 'advisoryMemo'])
         ->name('office.viewer-calendar.advisories.memo');
+    Route::post('/advisories/notifications/read', [OfficeCalendarViewerController::class, 'markAdvisoryNotificationsRead'])
+        ->name('office.viewer-calendar.advisories.notifications.read');
     Route::post('/logout', [StaffAuthController::class, 'logout'])->name('office.viewer-calendar.logout');
 });
 
