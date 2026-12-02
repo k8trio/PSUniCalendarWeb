@@ -115,7 +115,8 @@
                         @if($advisory->office_advisory_no && $advisory->series_text) · @endif
                         @if($advisory->series_text){{ $advisory->series_text }}@endif
                         @if($advisory->office_advisory_no || $advisory->series_text) · @endif
-                        Posted {{ $advisory->created_at?->format('M j, Y g:i A') }}
+                        Advisory dates: {{ $advisory->effectiveStartDate()->format('M j, Y') }}@if($advisory->effectiveStartDate()->toDateString() !== $advisory->effectiveEndDate()->toDateString()) – {{ $advisory->effectiveEndDate()->format('M j, Y') }}@endif
+                        · Posted {{ $advisory->created_at?->format('M j, Y g:i A') }}
                     </p>
                     @if($advisory->event_for)<p><strong>For:</strong> {{ $advisory->event_for }}</p>@endif
                     @if($advisory->attention_to)<p><strong>Attention:</strong> {{ $advisory->attention_to }}</p>@endif
@@ -163,6 +164,7 @@
                             </p>
                             @if($notification->event_for)<p class="od-notif__event"><strong>For:</strong> {{ $notification->event_for }}</p>@endif
                             @if($notification->attention_to)<p class="od-notif__event"><strong>Attention:</strong> {{ $notification->attention_to }}</p>@endif
+                            <p class="od-notif__event"><strong>Advisory dates:</strong> {{ $notification->effectiveStartDate()->format('M j, Y') }}@if($notification->effectiveStartDate()->toDateString() !== $notification->effectiveEndDate()->toDateString()) – {{ $notification->effectiveEndDate()->format('M j, Y') }}@endif</p>
                             @if($notification->memo_path && \Illuminate\Support\Facades\Storage::disk('public')->exists($notification->memo_path))
                                 <p class="od-notif__event">
                                     <a href="{{ route('office.viewer-calendar.advisories.memo', $notification) }}">

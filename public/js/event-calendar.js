@@ -56,6 +56,7 @@
     function span(ev) {
         var start = new Date(ev.start);
         var end = ev.end ? new Date(ev.end) : start;
+        if (ev.all_day && ev.end) end = new Date(end.getTime() - DAY_MS);
         var startKey = dayKey(start);
         var endKey = dayKey(end);
         var totalDays = Math.round((keyToDate(endKey) - keyToDate(startKey)) / DAY_MS) + 1;
@@ -127,7 +128,7 @@
         var html = '';
         if (isAdvisory) {
             html += '<dl class="ec-details">';
-            html += row('Published', esc(fmtDay(s.start)));
+            html += row('Dates', esc(fmtDay(s.start)) + (s.startKey === s.endKey ? '' : ' – ' + esc(fmtDay(s.end))));
             if (ev.advisory_no) html += row('Advisory No.', esc(ev.advisory_no));
             if (ev.series) html += row('Series', esc(ev.series));
             if (ev.event_for) html += row('For', esc(ev.event_for));
@@ -232,6 +233,7 @@
             };
             if (ev.all_day) {
                 fcEvent.allDay = true;
+                if (ev.end) fcEvent.end = ev.end;
             } else {
                 fcEvent.end = ev.end || ev.start;
             }

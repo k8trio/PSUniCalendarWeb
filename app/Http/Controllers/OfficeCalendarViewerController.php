@@ -60,7 +60,8 @@ class OfficeCalendarViewerController extends Controller
         $events = $events
             ->concat($advisories->map(fn (PlanningOfficeAdvisory $advisory) => [
                 'title' => 'Advisory: ' . $advisory->subject,
-                'start' => $advisory->created_at->toDateString(),
+                'start' => $advisory->effectiveStartDate()->toDateString(),
+                'end' => $advisory->calendarEndExclusive(),
                 'all_day' => true,
                 'kind' => 'advisory',
                 'description' => null,
@@ -70,6 +71,8 @@ class OfficeCalendarViewerController extends Controller
                 'attention_to' => $advisory->attention_to,
                 'advisory_no' => $advisory->office_advisory_no,
                 'series' => $advisory->series_text,
+                'start_date' => $advisory->effectiveStartDate()->toDateString(),
+                'end_date' => $advisory->effectiveEndDate()->toDateString(),
                 'color' => '#16a34a',
                 'documents' => $advisory->memo_path
                     ? [[

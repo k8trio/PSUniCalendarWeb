@@ -83,7 +83,8 @@ class OfficeController extends Controller
             ->get()
             ->map(fn (PlanningOfficeAdvisory $advisory) => [
                 'title' => 'Advisory: ' . $advisory->subject,
-                'start' => $advisory->created_at->toDateString(),
+                'start' => $advisory->effectiveStartDate()->toDateString(),
+                'end' => $advisory->calendarEndExclusive(),
                 'all_day' => true,
                 'kind' => 'advisory',
                 'description' => null,
@@ -94,6 +95,8 @@ class OfficeController extends Controller
                 'attention_to' => $advisory->attention_to,
                 'advisory_no' => $advisory->office_advisory_no,
                 'series' => $advisory->series_text,
+                'start_date' => $advisory->effectiveStartDate()->toDateString(),
+                'end_date' => $advisory->effectiveEndDate()->toDateString(),
                 'color' => '#16a34a',
                 'documents' => $advisory->memo_path
                     ? [[
@@ -214,6 +217,8 @@ class OfficeController extends Controller
                 'planning_note' => null,
                 'event_for' => $advisory->event_for,
                 'attention_to' => $advisory->attention_to,
+                'start_date' => $advisory->effectiveStartDate()->toDateString(),
+                'end_date' => $advisory->effectiveEndDate()->toDateString(),
                 'memo_url' => $advisory->memo_path
                     ? route('office.advisories.memo.show', $advisory)
                     : null,
@@ -646,6 +651,8 @@ class OfficeController extends Controller
             'office_advisory_no' => ['nullable', 'string', 'max:255'],
             'series_text' => ['nullable', 'string', 'max:255'],
             'subject' => ['required', 'string', 'max:255'],
+            'start_date' => ['required', 'date_format:Y-m-d'],
+            'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
             'event_for' => ['nullable', 'string', 'max:5000'],
             'attention_to' => ['nullable', 'string', 'max:5000'],
             'notify_offices' => ['required', 'array', 'min:1'],
@@ -665,6 +672,8 @@ class OfficeController extends Controller
                 'office_advisory_no' => $validated['office_advisory_no'] ?? null,
                 'series_text' => $validated['series_text'] ?? null,
                 'subject' => $validated['subject'],
+                'start_date' => $validated['start_date'],
+                'end_date' => $validated['end_date'],
                 'event_for' => $validated['event_for'] ?? null,
                 'attention_to' => $validated['attention_to'] ?? null,
                 'memo_path' => $memoPath,

@@ -89,6 +89,16 @@
                     </div>
                     <div class="od-form-grid">
                         <label class="od-field">
+                            <span class="od-label">Start Date</span>
+                            <input type="date" name="start_date" value="{{ old('start_date') }}" required class="od-input">
+                        </label>
+                        <label class="od-field">
+                            <span class="od-label">End Date</span>
+                            <input type="date" name="end_date" value="{{ old('end_date') }}" required class="od-input">
+                        </label>
+                    </div>
+                    <div class="od-form-grid">
+                        <label class="od-field">
                             <span class="od-label">For (Offices/Officials)</span>
                             <textarea name="event_for" rows="3" maxlength="5000" class="od-input" placeholder="Separate offices or officials with semicolons">{{ old('event_for') }}</textarea>
                         </label>
