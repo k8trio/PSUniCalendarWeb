@@ -163,6 +163,8 @@
                                                 Advisory published to your office
                                             @elseif($n->kind === 'added')
                                                 Event added to your calendar
+                                            @elseif($n->kind === 'edited')
+                                                Event details updated by the Planning Office
                                             @else
                                                 Status changed to
                                                 <span class="od-text-{{ $n->status }}">{{ mb_strtolower($statusLabel($n->status)) }}</span>
@@ -687,6 +689,8 @@
                                         Advisory
                                     @elseif($n->kind === 'added')
                                         Added to calendar
+                                    @elseif($n->kind === 'edited')
+                                        Event updated
                                     @else
                                         {{ $statusLabel($n->status) }}
                                     @endif
@@ -697,6 +701,8 @@
                                     An office advisory was published to your office
                                 @elseif($n->kind === 'added')
                                     The Planning Office added this event to your calendar
+                                @elseif($n->kind === 'edited')
+                                    The Planning Office approved the updated event details
                                 @else
                                     The Planning Office {{ ['conflict' => 'flagged a schedule conflict on', 'returned' => 'returned for revision'][$n->status] ?? $n->status }} this request
                                 @endif

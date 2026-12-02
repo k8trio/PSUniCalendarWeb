@@ -88,6 +88,12 @@ class EventApprovalController extends Controller
             $booking->status = 'approved';
             $booking->google_event_id = $googleEventId;
             $booking->save();
+            DB::table('event_request_recipients')
+                ->where('event_request_id', $booking->id)
+                ->update([
+                    'read_at' => null,
+                    'updated_at' => now(),
+                ]);
             $history->record(Auth::user(), $booking, 'approved', $before, $history->snapshot($booking));
             $this->logApproval($booking, $originalStatus, $rescheduled);
         });

@@ -160,7 +160,7 @@ class OfficeController extends Controller
             ->get();
         $addedEventNotifications = $notifiedEvents->map(fn (EventRequest $event) => (object) [
             'id' => 'event-' . $event->id,
-            'kind' => 'added',
+            'kind' => $event->pivot->notification_kind ?: 'added',
             'title' => $event->title,
             'status' => 'approved',
             'read_at' => $event->pivot->read_at,
@@ -556,9 +556,23 @@ class OfficeController extends Controller
                     $existing->update($updates);
                     if (! $reschedulingApproved) {
                         $existing->recipients()->sync($recipientIds);
+                    } else {
+                        DB::table('event_request_recipients')
+                            ->where('event_request_id', $existing->id)
+                            ->update([
+                                'notification_kind' => 'edited',
+                                'updated_at' => now(),
+                            ]);
                     }
                     $requestHistory->record($user, $existing, 'edited', $before, $requestHistory->snapshot($existing));
-                    ActivityLog::record($user->email, 'edited', "Edited request \"{$existing->title}\"");
+                    $activityDescription = $reschedulingApproved
+                        ? "Rescheduled approved event \"{$existing->title}\" to {$existing->venue_name} on {$existing->start_datetime->format('M j, Y g:i A')}"
+                        : "Edited event request \"{$existing->title}\"";
+                    ActivityLog::record(
+                        $user->email,
+                        $reschedulingApproved ? 'rescheduled' : 'edited',
+                        \Illuminate\Support\Str::limit($activityDescription, 255)
+                    );
                 });
             } catch (\DomainException $exception) {
                 return back()->withInput()->with('error', $exception->getMessage());
@@ -737,7 +751,14 @@ class OfficeController extends Controller
                     'google_event_id' => $cancellingApprovedEvent ? null : $existing->google_event_id,
                 ]);
                 $history->record($user, $existing, 'cancelled', $before, $history->snapshot($existing));
-                ActivityLog::record($user->email, 'cancelled', "Cancelled request \"{$existing->title}\"");
+                $activityDescription = $cancellingApprovedEvent
+                    ? "Cancelled approved event \"{$existing->title}\""
+                    : "Cancelled event request \"{$existing->title}\"";
+                ActivityLog::record(
+                    $user->email,
+                    'cancelled',
+                    \Illuminate\Support\Str::limit($activityDescription, 255)
+                );
             });
         } catch (\DomainException $exception) {
             return back()->with('error', $exception->getMessage());

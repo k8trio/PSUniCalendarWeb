@@ -96,7 +96,7 @@ class EventRequest extends Model
     public function recipients(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'event_request_recipients')
-            ->withPivot('read_at')
+            ->withPivot('read_at', 'notification_kind')
             ->withTimestamps();
     }
 

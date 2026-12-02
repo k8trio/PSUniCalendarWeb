@@ -79,7 +79,7 @@ class User extends Authenticatable
     public function notifiedEvents(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
     {
         return $this->belongsToMany(EventRequest::class, 'event_request_recipients')
-            ->withPivot('read_at')
+            ->withPivot('read_at', 'notification_kind')
             ->withTimestamps();
     }
 
