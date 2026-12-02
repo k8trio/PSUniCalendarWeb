@@ -127,6 +127,7 @@ class OfficeController extends Controller
         $filterFrom = $request->query('from');
         $filterTo = $request->query('to');
         $eventsPageEvents = $approvedOwnEvents;
+        $eventsPageAdvisories = collect();
         if ($eventsOnly) {
             $eventFilters = $request->validate([
                 'from' => ['nullable', 'date'],
@@ -147,6 +148,20 @@ class OfficeController extends Controller
             }
             $eventsPageEvents = $eventsQuery
                 ->orderByDesc('start_datetime')
+                ->orderByDesc('id')
+                ->get();
+
+            $advisoriesQuery = PlanningOfficeAdvisory::query()
+                ->with('creator')
+                ->whereHas('recipients', fn ($recipients) => $recipients->whereKey($user->id));
+            if ($filterFrom !== '') {
+                $advisoriesQuery->whereDate('start_date', '>=', Carbon::parse($filterFrom)->toDateString());
+            }
+            if ($filterTo !== '') {
+                $advisoriesQuery->whereDate('start_date', '<=', Carbon::parse($filterTo)->toDateString());
+            }
+            $eventsPageAdvisories = $advisoriesQuery
+                ->orderByDesc('start_date')
                 ->orderByDesc('id')
                 ->get();
         }
@@ -278,6 +293,7 @@ class OfficeController extends Controller
             'officeRequests',
             'approvedOwnEvents',
             'eventsPageEvents',
+            'eventsPageAdvisories',
             'filterStatus',
             'filterQuery',
             'filterFrom',

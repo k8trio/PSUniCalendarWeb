@@ -94,4 +94,53 @@
             </div>
         @endif
     </section>
+
+    <section class="od-card" style="margin-top: 18px;">
+        <div class="od-card__head">
+            <div>
+                <h2 class="od-card__title">Advisories</h2>
+                <p class="od-card__sub">Planning Office advisories published to offices and suboffices.</p>
+            </div>
+        </div>
+
+        @if($advisories->isEmpty())
+            <p class="od-empty">{{ $filters ? 'No advisories match these filters.' : 'No Planning Office advisories yet.' }}</p>
+        @else
+            <div class="od-table-wrap">
+                <table class="od-table">
+                    <thead>
+                        <tr>
+                            <th>Advisory</th>
+                            <th>Office Advisory No.</th>
+                            <th>Series</th>
+                            <th>Advisory dates</th>
+                            <th>Memo</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($advisories as $advisory)
+                            <tr>
+                                <td class="od-table__title">{{ $advisory->subject }}</td>
+                                <td>{{ $advisory->office_advisory_no ?: '—' }}</td>
+                                <td>{{ $advisory->series_text ?: '—' }}</td>
+                                <td>
+                                    {{ $advisory->effectiveStartDate()->format('M j, Y') }}
+                                    <small>to {{ $advisory->effectiveEndDate()->format('M j, Y') }}</small>
+                                </td>
+                                <td>
+                                    @if($advisory->memo_path)
+                                        <a class="od-link" href="{{ route('planning_office.advisories.memo', $advisory) }}">
+                                            {{ $advisory->memo_original_name ?: 'Download memo' }}
+                                        </a>
+                                    @else
+                                        <span class="od-muted">No memo</span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+    </section>
 @endsection

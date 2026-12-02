@@ -287,7 +287,19 @@ class PlanningOfficeController extends Controller
             ->orderByDesc('id')
             ->get();
 
-        return view('superadmin.events', compact('events', 'officeOptions', 'filters'));
+        $advisoriesQuery = PlanningOfficeAdvisory::query()->with('creator');
+        if (isset($filters['from'])) {
+            $advisoriesQuery->whereDate('start_date', '>=', Carbon::parse($filters['from'])->toDateString());
+        }
+        if (isset($filters['to'])) {
+            $advisoriesQuery->whereDate('start_date', '<=', Carbon::parse($filters['to'])->toDateString());
+        }
+        $advisories = $advisoriesQuery
+            ->orderByDesc('start_date')
+            ->orderByDesc('id')
+            ->get();
+
+        return view('superadmin.events', compact('events', 'advisories', 'officeOptions', 'filters'));
     }
 
     public function rescheduleEventForm(EventRequest $event)

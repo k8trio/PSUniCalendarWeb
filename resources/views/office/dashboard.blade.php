@@ -350,6 +350,54 @@
                         </table>
                     </div>
                 @endif
+
+                @if($eventsOnly ?? false)
+                    <div class="od-card__head" style="margin-top: 24px;">
+                        <div>
+                            <h2 class="od-card__title">Advisories</h2>
+                            <p class="od-card__sub">Official advisories published to your office.</p>
+                        </div>
+                    </div>
+                    @if($eventsPageAdvisories->isEmpty())
+                        <p class="od-empty">{{ (($filterFrom ?? '') !== '' || ($filterTo ?? '') !== '') ? 'No advisories match this date range.' : 'No advisories published to your office yet.' }}</p>
+                    @else
+                        <div class="od-table-wrap">
+                            <table class="od-table">
+                                <thead>
+                                    <tr>
+                                        <th>Advisory</th>
+                                        <th>Advisory No.</th>
+                                        <th>Series</th>
+                                        <th>Advisory dates</th>
+                                        <th>Memo</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach($eventsPageAdvisories as $advisory)
+                                        <tr>
+                                            <td class="od-table__title">{{ $advisory->subject }}</td>
+                                            <td>{{ $advisory->office_advisory_no ?: '—' }}</td>
+                                            <td>{{ $advisory->series_text ?: '—' }}</td>
+                                            <td>
+                                                {{ $advisory->effectiveStartDate()->format('M j, Y') }}
+                                                <small>to {{ $advisory->effectiveEndDate()->format('M j, Y') }}</small>
+                                            </td>
+                                            <td>
+                                                @if($advisory->memo_path)
+                                                    <a class="od-link" href="{{ route('office.advisories.memo.show', $advisory) }}">
+                                                        {{ $advisory->memo_original_name ?: 'Download memo' }}
+                                                    </a>
+                                                @else
+                                                    <span class="od-muted">No memo</span>
+                                                @endif
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+                @endif
             </section>
 
             <!-- ===== Tab: Request event ===== -->
