@@ -110,6 +110,15 @@
                         <div class="po-list__side">
                             <p class="po-list__date">{{ $advisory->effectiveStartDate()->format('D, M j, Y') }}</p>
                             <p>to {{ $advisory->effectiveEndDate()->format('D, M j, Y') }}</p>
+                            <div class="od-table__actions" style="justify-content: flex-end; margin-top: 8px;">
+                                <a class="od-link" href="{{ route('planning_office.advisories.edit', $advisory) }}">Edit</a>
+                                <span class="od-table__sep">·</span>
+                                <form method="POST" action="{{ route('planning_office.advisories.destroy', $advisory) }}" onsubmit="return confirm('Remove this advisory? It will be removed from all recipients.');">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="od-link od-link--danger">Remove</button>
+                                </form>
+                            </div>
                         </div>
                     </li>
                 @endforeach

@@ -237,6 +237,103 @@ class PlanningOfficeController extends Controller
             ->with('advisory_added', $validated['subject']);
     }
 
+    public function editAdvisory(PlanningOfficeAdvisory $advisory)
+    {
+        $venueOptions = Venue::orderBy('name')->pluck('name')
+            ->merge(EventRequest::distinct()->pluck('venue_name'))
+            ->filter()
+            ->unique(fn ($name) => mb_strtolower(trim($name)))
+            ->sort(SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
+
+        $offices = User::where('role', 'office')
+            ->orderBy('name')
+            ->get(['id', 'name', 'email']);
+        $subOffices = User::where('role', 'office_viewer')
+            ->with('parentOffice:id,name')
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'parent_office_id']);
+
+        $editingAdvisory = $advisory;
+        $selectedRecipientIds = $advisory->recipients()->pluck('users.id')->map(fn ($id) => (string) $id)->all();
+
+        return view('superadmin.add-event', compact(
+            'venueOptions',
+            'offices',
+            'subOffices',
+            'editingAdvisory',
+            'selectedRecipientIds',
+        ));
+    }
+
+    public function updateAdvisory(Request $request, PlanningOfficeAdvisory $advisory)
+    {
+        $validated = $request->validate([
+            'office_advisory_no' => ['nullable', 'string', 'max:255'],
+            'series_text' => ['nullable', 'string', 'max:255'],
+            'subject' => ['required', 'string', 'max:255'],
+            'start_date' => ['required', 'date_format:Y-m-d'],
+            'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
+            'event_for' => ['nullable', 'string', 'max:5000'],
+            'attention_to' => ['nullable', 'string', 'max:5000'],
+            'notify_offices' => ['required', 'array', 'min:1'],
+            'notify_offices.*' => [
+                'integer',
+                'distinct',
+                Rule::exists('users', 'id')->where(fn ($query) => $query->whereIn('role', ['office', 'office_viewer'])),
+            ],
+            'advisory_memo' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:10240'],
+        ], [
+            'notify_offices.required' => 'Select at least one office or suboffice to receive the advisory.',
+            'notify_offices.min' => 'Select at least one office or suboffice to receive the advisory.',
+        ]);
+
+        $memoFile = $request->file('advisory_memo');
+        $oldMemoPath = $advisory->memo_path;
+        $memoPath = $memoFile ? $memoFile->store('advisory-memos', 'public') : $oldMemoPath;
+
+        DB::transaction(function () use ($advisory, $validated, $memoPath, $memoFile): void {
+            $advisory->update([
+                'office_advisory_no' => $validated['office_advisory_no'] ?? null,
+                'series_text' => $validated['series_text'] ?? null,
+                'subject' => $validated['subject'],
+                'start_date' => $validated['start_date'],
+                'end_date' => $validated['end_date'],
+                'event_for' => $validated['event_for'] ?? null,
+                'attention_to' => $validated['attention_to'] ?? null,
+                'memo_path' => $memoPath,
+                'memo_original_name' => $memoFile?->getClientOriginalName() ?: $advisory->memo_original_name,
+            ]);
+            $advisory->recipients()->sync($validated['notify_offices']);
+            ActivityLog::record(Auth::user()->email, 'updated', "Updated advisory \"{$advisory->subject}\"");
+        });
+
+        if ($memoFile && $oldMemoPath && $oldMemoPath !== $memoPath) {
+            Storage::disk('public')->delete($oldMemoPath);
+        }
+
+        return redirect()->route('planning_office.events.index')
+            ->with('success', 'Advisory updated successfully.');
+    }
+
+    public function destroyAdvisory(PlanningOfficeAdvisory $advisory)
+    {
+        $subject = $advisory->subject;
+        $memoPath = $advisory->memo_path;
+
+        DB::transaction(function () use ($advisory, $subject): void {
+            $advisory->recipients()->detach();
+            $advisory->delete();
+            ActivityLog::record(Auth::user()->email, 'removed', "Removed advisory \"{$subject}\"");
+        });
+
+        if ($memoPath) {
+            Storage::disk('public')->delete($memoPath);
+        }
+
+        return back()->with('success', 'Advisory removed successfully.');
+    }
+
     public function dashboard(Request $request, PlanningOfficeDashboard $dashboard)
     {
         $filters = $request->validate([

@@ -115,6 +115,7 @@
                             <th>Series</th>
                             <th>Advisory dates</th>
                             <th>Memo</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -135,6 +136,17 @@
                                     @else
                                         <span class="od-muted">No memo</span>
                                     @endif
+                                </td>
+                                <td class="no-print">
+                                    <div class="od-table__actions">
+                                        <a class="od-link" href="{{ route('planning_office.advisories.edit', $advisory) }}">Edit</a>
+                                        <span class="od-table__sep">·</span>
+                                        <form method="POST" action="{{ route('planning_office.advisories.destroy', $advisory) }}" onsubmit="return confirm('Remove this advisory? It will be removed from all recipients.');">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="od-link od-link--danger">Remove</button>
+                                        </form>
+                                    </div>
                                 </td>
                             </tr>
                         @endforeach

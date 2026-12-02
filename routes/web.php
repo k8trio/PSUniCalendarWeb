@@ -92,6 +92,9 @@ Route::middleware(['auth', 'role:planning_office'])->prefix('planning-office')->
     Route::get('/search', [PlanningOfficeController::class, 'search'])->name('planning_office.search');
     Route::get('/events/{event}', [PlanningOfficeController::class, 'showEvent'])->name('planning_office.events.show');
     Route::get('/events/{event}/documents/{documentIndex}', [PlanningOfficeController::class, 'eventDocument'])->whereNumber('documentIndex')->name('planning_office.events.documents.show');
+    Route::get('/advisories/{advisory}/edit', [PlanningOfficeController::class, 'editAdvisory'])->name('planning_office.advisories.edit');
+    Route::put('/advisories/{advisory}', [PlanningOfficeController::class, 'updateAdvisory'])->name('planning_office.advisories.update');
+    Route::delete('/advisories/{advisory}', [PlanningOfficeController::class, 'destroyAdvisory'])->name('planning_office.advisories.destroy');
     Route::get('/advisories/{advisory}/memo', [PlanningOfficeController::class, 'advisoryMemo'])->name('planning_office.advisories.memo');
     Route::post('/approve/{id}', [EventApprovalController::class, 'approve'])->name('planning_office.approve');
     Route::post('/reject/{id}', [EventApprovalController::class, 'reject'])->name('planning_office.reject');
