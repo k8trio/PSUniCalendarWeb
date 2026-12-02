@@ -599,6 +599,9 @@ textarea.od-input { resize: vertical; }
     gap: 10px;
     margin-bottom: 12px;
 }
+.od-events-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 16px; }
+.od-events-filters .od-field { flex: 1 1 200px; }
+.od-events-filters__actions { display: flex; gap: 8px; }
 .od-filters__foot { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .od-muted { color: var(--muted); font-size: 12.5px; }
 

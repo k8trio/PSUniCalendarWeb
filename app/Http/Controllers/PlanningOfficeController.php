@@ -250,14 +250,40 @@ class PlanningOfficeController extends Controller
         return view('superadmin.dashboard', $data + ['filters' => array_filter($filters)]);
     }
 
-    public function events()
+    public function events(Request $request)
     {
-        $events = EventRequest::where('status', 'approved')
+        $officeOptions = EventRequest::where('status', 'approved')
+            ->select('email', 'name')
+            ->distinct()
+            ->orderBy('name')
+            ->get()
+            ->mapWithKeys(fn (EventRequest $event) => [
+                $event->email => User::PLANNING_OFFICE_ACCOUNT_LABELS[$event->email] ?? $event->name,
+            ])
+            ->sort(SORT_NATURAL | SORT_FLAG_CASE);
+        $filters = $request->validate([
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date', 'after_or_equal:from'],
+            'office' => ['nullable', 'string', Rule::in($officeOptions->keys()->all())],
+        ]);
+
+        $query = EventRequest::where('status', 'approved');
+        if (isset($filters['from'])) {
+            $query->where('start_datetime', '>=', Carbon::parse($filters['from'])->startOfDay());
+        }
+        if (isset($filters['to'])) {
+            $query->where('start_datetime', '<=', Carbon::parse($filters['to'])->endOfDay());
+        }
+        if (isset($filters['office'])) {
+            $query->where('email', $filters['office']);
+        }
+
+        $events = $query
             ->orderByDesc('start_datetime')
             ->orderByDesc('id')
             ->get();
 
-        return view('superadmin.events', compact('events'));
+        return view('superadmin.events', compact('events', 'officeOptions', 'filters'));
     }
 
     public function rescheduleEventForm(EventRequest $event)

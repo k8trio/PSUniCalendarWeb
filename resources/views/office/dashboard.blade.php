@@ -267,12 +267,35 @@
                 <div class="od-card__head">
                     <div>
                         <h2 class="od-card__title">Events</h2>
-                        <p class="od-card__sub">Approved events submitted by your office.</p>
+                        <p class="od-card__sub">{{ ($eventsOnly ?? false) ? 'Approved events submitted by your office or shared with it.' : 'Approved events submitted by your office.' }}</p>
                     </div>
                 </div>
 
-                @if($approvedOwnEvents->isEmpty())
-                    <p class="od-empty">No approved events yet.</p>
+                @if($eventsOnly ?? false)
+                    <form method="GET" action="{{ route('office.events') }}" class="od-events-filters no-print">
+                        <label class="od-field">
+                            <span class="od-label">From date</span>
+                            <input type="date" name="from" value="{{ $filterFrom ?? '' }}" class="od-input od-input--sm">
+                        </label>
+                        <label class="od-field">
+                            <span class="od-label">To date</span>
+                            <input type="date" name="to" value="{{ $filterTo ?? '' }}" class="od-input od-input--sm">
+                        </label>
+                        <div class="od-events-filters__actions">
+                            <button type="submit" class="od-btn od-btn--primary od-btn--sm">Filter</button>
+                            @if(($filterFrom ?? '') !== '' || ($filterTo ?? '') !== '')
+                                <a href="{{ route('office.events') }}" class="od-btn od-btn--ghost od-btn--sm">Clear</a>
+                            @endif
+                        </div>
+                    </form>
+                    @if($errors->any())
+                        <div class="od-alert od-alert--error">{{ $errors->first() }}</div>
+                    @endif
+                @endif
+
+                @php($eventsToDisplay = ($eventsOnly ?? false) ? $eventsPageEvents : $approvedOwnEvents)
+                @if($eventsToDisplay->isEmpty())
+                    <p class="od-empty">{{ ($eventsOnly ?? false) && (($filterFrom ?? '') !== '' || ($filterTo ?? '') !== '') ? 'No events match this date range.' : 'No approved events yet.' }}</p>
                 @else
                     <div class="od-table-wrap">
                         <table class="od-table">
@@ -286,10 +309,15 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                @foreach($approvedOwnEvents as $event)
+                                @foreach($eventsToDisplay as $event)
                                     @php($eventFinished = ($event->end_datetime ?? $event->start_datetime)?->isPast() ?? false)
                                     <tr>
-                                        <td class="od-table__title">{{ $event->title }}</td>
+                                        <td class="od-table__title">
+                                            {{ $event->title }}
+                                            @if($event->email !== auth()->user()->email)
+                                                <small class="od-muted">Shared by {{ $event->name }}</small>
+                                            @endif
+                                        </td>
                                         <td>{{ $event->venue_name }}</td>
                                         <td>
                                             {{ $event->start_datetime?->format('M j, Y') }}
@@ -299,7 +327,9 @@
                                         </td>
                                         <td>{{ $event->campus ?: 'All Campus' }}</td>
                                         <td class="no-print">
-                                            @if($event->start_datetime?->isFuture())
+                                            @if($eventFinished)
+                                                <span class="od-muted">Finished</span>
+                                            @elseif($event->email === auth()->user()->email && $event->start_datetime?->isFuture())
                                                 <div class="od-table__actions">
                                                     <a href="{{ route('office.requests.edit', $event->id) }}" class="od-link">Reschedule</a>
                                                     <span class="od-table__sep">·</span>
@@ -308,8 +338,8 @@
                                                         <button type="submit" class="od-link od-link--danger">Cancel</button>
                                                     </form>
                                                 </div>
-                                            @elseif($eventFinished)
-                                                <span class="od-muted">Finished</span>
+                                            @elseif($event->email !== auth()->user()->email)
+                                                <span class="od-muted">Shared with your office</span>
                                             @else
                                                 <span class="od-muted">Not available</span>
                                             @endif

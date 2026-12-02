@@ -123,6 +123,30 @@ class OfficeController extends Controller
         $filterQuery = trim((string) $request->query('q', ''));
         $filterFrom = $request->query('from');
         $filterTo = $request->query('to');
+        $eventsPageEvents = $approvedOwnEvents;
+        if ($eventsOnly) {
+            $eventFilters = $request->validate([
+                'from' => ['nullable', 'date'],
+                'to' => ['nullable', 'date', 'after_or_equal:from'],
+            ]);
+            $filterFrom = $eventFilters['from'] ?? '';
+            $filterTo = $eventFilters['to'] ?? '';
+
+            $eventsQuery = EventRequest::where('status', 'approved')
+                ->where(fn ($query) => $query
+                    ->where('email', $email)
+                    ->orWhereHas('recipients', fn ($recipients) => $recipients->whereKey($user->id)));
+            if ($filterFrom !== '') {
+                $eventsQuery->where('start_datetime', '>=', Carbon::parse($filterFrom)->startOfDay());
+            }
+            if ($filterTo !== '') {
+                $eventsQuery->where('start_datetime', '<=', Carbon::parse($filterTo)->endOfDay());
+            }
+            $eventsPageEvents = $eventsQuery
+                ->orderByDesc('start_datetime')
+                ->orderByDesc('id')
+                ->get();
+        }
 
         // ---- Summary counts ----
         $totalEvents = $approvedEvents->count();
@@ -248,6 +272,7 @@ class OfficeController extends Controller
             'events',
             'officeRequests',
             'approvedOwnEvents',
+            'eventsPageEvents',
             'filterStatus',
             'filterQuery',
             'filterFrom',

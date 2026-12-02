@@ -9,12 +9,40 @@
 @endsection
 
 @section('content')
-    @if($events->isEmpty())
-        <section class="od-card">
-            <p class="od-empty">No approved events yet.</p>
-        </section>
-    @else
-        <section class="od-card">
+    <section class="od-card">
+        <form method="GET" action="{{ route('planning_office.events.index') }}" class="po-event-filters">
+            <label class="od-field">
+                <span class="od-label">From date</span>
+                <input type="date" name="from" value="{{ old('from', $filters['from'] ?? '') }}" class="od-input od-input--sm">
+            </label>
+            <label class="od-field">
+                <span class="od-label">To date</span>
+                <input type="date" name="to" value="{{ old('to', $filters['to'] ?? '') }}" class="od-input od-input--sm">
+            </label>
+            <label class="od-field">
+                <span class="od-label">Office</span>
+                <select name="office" class="od-input od-input--sm">
+                    <option value="">All offices</option>
+                    @foreach($officeOptions as $email => $label)
+                        <option value="{{ $email }}" @selected(($filters['office'] ?? '') === $email)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <div class="po-event-filters__actions">
+                <button type="submit" class="od-btn od-btn--primary od-btn--sm">Filter</button>
+                @if($filters)
+                    <a href="{{ route('planning_office.events.index') }}" class="od-btn od-btn--ghost od-btn--sm">Clear</a>
+                @endif
+            </div>
+        </form>
+
+        @if($errors->any())
+            <div class="od-alert od-alert--error">{{ $errors->first() }}</div>
+        @endif
+
+        @if($events->isEmpty())
+            <p class="od-empty">{{ $filters ? 'No events match these filters.' : 'No approved events yet.' }}</p>
+        @else
             <div class="od-table-wrap">
                 <table class="od-table">
                     <thead>
@@ -64,6 +92,6 @@
                     </tbody>
                 </table>
             </div>
-        </section>
-    @endif
+        @endif
+    </section>
 @endsection
