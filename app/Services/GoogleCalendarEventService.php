@@ -21,24 +21,18 @@ class GoogleCalendarEventService
     public function insert(EventRequest $event): string
     {
         $service = $this->service();
-        $googleEvent = $service->events->insert(
-            config('services.google.calendar_id'),
-            new Event([
-                'summary' => $event->title,
-                'location' => $event->venue_name,
-                'description' => $event->description,
-                'start' => [
-                    'dateTime' => date('c', strtotime($event->start_datetime)),
-                    'timeZone' => 'Asia/Manila',
-                ],
-                'end' => [
-                    'dateTime' => date('c', strtotime($event->end_datetime)),
-                    'timeZone' => 'Asia/Manila',
-                ],
-            ])
-        );
+        $googleEvent = $service->events->insert(config('services.google.calendar_id'), $this->googleEvent($event));
 
         return $googleEvent->getId();
+    }
+
+    public function update(string $eventId, EventRequest $event): void
+    {
+        $this->service()->events->update(
+            config('services.google.calendar_id'),
+            $eventId,
+            $this->googleEvent($event)
+        );
     }
 
     public function delete(string $eventId): void
@@ -49,7 +43,7 @@ class GoogleCalendarEventService
     private function service(): Calendar
     {
         if (! $this->isConfigured()) {
-            throw new DomainException('Google Calendar sync is not configured, so this decision cannot be undone or redone.');
+            throw new DomainException('Google Calendar sync is not configured, so this approved event cannot be changed.');
         }
 
         try {
@@ -72,12 +66,27 @@ class GoogleCalendarEventService
         try {
             return $this->insert($event);
         } catch (GoogleException|InvalidArgumentException $exception) {
-            Log::error('Google Calendar insert failed while redoing a Planning Office approval.', [
+            Log::error('Google Calendar insert failed while restoring Planning Office event history.', [
                 'event_request_id' => $event->id,
                 'message' => $exception->getMessage(),
             ]);
 
-            throw new DomainException('Google Calendar could not restore this approved event. The decision was not changed; please try again.', previous: $exception);
+            throw new DomainException('Google Calendar could not restore this approved event. No event changes were saved; please try again.', previous: $exception);
+        }
+    }
+
+    public function updateForHistory(string $eventId, EventRequest $event): void
+    {
+        try {
+            $this->update($eventId, $event);
+        } catch (GoogleException|InvalidArgumentException $exception) {
+            Log::error('Google Calendar update failed while changing a Planning Office event.', [
+                'event_request_id' => $event->id,
+                'google_event_id' => $eventId,
+                'message' => $exception->getMessage(),
+            ]);
+
+            throw new DomainException('Google Calendar could not update this approved event. No event changes were saved; please try again.', previous: $exception);
         }
     }
 
@@ -86,13 +95,30 @@ class GoogleCalendarEventService
         try {
             $this->delete($eventId);
         } catch (GoogleException|InvalidArgumentException $exception) {
-            Log::error('Google Calendar delete failed while undoing a Planning Office approval.', [
+            Log::error('Google Calendar delete failed while changing Planning Office event history.', [
                 'event_request_id' => $requestId,
                 'google_event_id' => $eventId,
                 'message' => $exception->getMessage(),
             ]);
 
-            throw new DomainException('Google Calendar could not remove this approved event. The decision was not changed; please try again.', previous: $exception);
+            throw new DomainException('Google Calendar could not remove this approved event. No event changes were saved; please try again.', previous: $exception);
         }
+    }
+
+    private function googleEvent(EventRequest $event): Event
+    {
+        return new Event([
+            'summary' => $event->title,
+            'location' => $event->venue_name,
+            'description' => $event->description,
+            'start' => [
+                'dateTime' => date('c', strtotime($event->start_datetime)),
+                'timeZone' => 'Asia/Manila',
+            ],
+            'end' => [
+                'dateTime' => date('c', strtotime($event->end_datetime)),
+                'timeZone' => 'Asia/Manila',
+            ],
+        ]);
     }
 }

@@ -46,6 +46,9 @@ class EventRequest extends Model
      */
     public const EDITABLE_STATUSES = ['pending', 'conflict', 'returned'];
 
+    /** Requests and future approved events that an office may reschedule or cancel. */
+    public const OFFICE_MANAGEABLE_STATUSES = [...self::EDITABLE_STATUSES, 'approved'];
+
     /**
      * Statuses that represent a Planning Office decision the office hasn't seen yet.
      */
@@ -66,7 +69,6 @@ class EventRequest extends Model
     public static function statusLabel(string $status): string
     {
         return match ($status) {
-            'conflict' => 'Conflict review',
             'returned' => 'Returned for revision',
             default => ucfirst($status),
         };

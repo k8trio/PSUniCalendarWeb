@@ -8,6 +8,7 @@ use App\Models\EventRequest;
 use App\Models\FavoriteVenue;
 use App\Models\OfficeRequestHistory;
 use App\Services\EventConflictChecker;
+use App\Services\GoogleCalendarEventService;
 use App\Services\OfficeRequestHistoryService;
 use App\Services\ReportTemplateFonts;
 use Illuminate\Support\Facades\Auth;
@@ -27,6 +28,7 @@ class OfficeController extends Controller
         bool $addEventOnly = false,
         bool $requestStatusOnly = false,
         bool $activityOnly = false,
+        bool $eventsOnly = false,
         ?OfficeRequestHistoryService $requestHistory = null
     )
     {
@@ -73,6 +75,10 @@ class OfficeController extends Controller
         $ownRequests = EventRequest::where('email', $email)
             ->orderBy('created_at', 'desc')
             ->get();
+        $approvedOwnEvents = $ownRequests
+            ->where('status', 'approved')
+            ->sortByDesc('start_datetime')
+            ->values();
 
         $officeRequests = $ownRequests; // used by the quick "Your request status" list
 
@@ -179,8 +185,10 @@ class OfficeController extends Controller
             'addEventOnly',
             'requestStatusOnly',
             'activityOnly',
+            'eventsOnly',
             'events',
             'officeRequests',
+            'approvedOwnEvents',
             'filterStatus',
             'filterQuery',
             'filterFrom',
@@ -208,6 +216,11 @@ class OfficeController extends Controller
     public function addEvent(Request $request)
     {
         return $this->dashboard($request, true);
+    }
+
+    public function events(Request $request)
+    {
+        return $this->dashboard($request, false, false, false, true);
     }
 
     public function requestStatus(Request $request)
@@ -343,43 +356,58 @@ class OfficeController extends Controller
     public function requestVenue(
         Request $request,
         EventConflictChecker $conflictChecker,
-        OfficeRequestHistoryService $requestHistory
+        OfficeRequestHistoryService $requestHistory,
+        GoogleCalendarEventService $calendar
     )
     {
-        $isUniversityWide = $request->boolean('is_university_wide');
-        $validated = $request->validate([
-            'title' => 'required|string|max:255',
+        $user = Auth::user();
+        $editId = $request->input('edit_id');
+        $existingRequest = $editId
+            ? EventRequest::where('id', $editId)->where('email', $user->email)->first()
+            : null;
+        $reschedulingApproved = $existingRequest?->status === 'approved';
+        $isUniversityWide = $reschedulingApproved
+            ? (bool) $existingRequest->is_university_wide
+            : $request->boolean('is_university_wide');
+
+        $rules = [
             'venue_name' => 'required|string|max:255',
-            'event_for' => 'nullable|string|max:5000',
-            'attention_to' => 'nullable|string|max:5000',
-            'campus' => $isUniversityWide
-                ? ['nullable', 'string', 'max:255']
-                : ['required', 'string', \Illuminate\Validation\Rule::in(\App\Models\User::CAMPUSES)],
-            'is_university_wide' => ['nullable', 'boolean'],
-            'notify_offices' => ['nullable', 'array'],
-            'notify_offices.*' => [
-                'integer',
-                'distinct',
-                Rule::exists('users', 'id')->where(fn ($query) => $query->where(fn ($roles) => $roles
-                    ->where('role', 'office')
-                    ->orWhere(fn ($subOffices) => $subOffices
-                        ->where('role', 'office_viewer')
-                        ->where('parent_office_id', Auth::id())))),
-            ],
             'start_datetime' => 'required|date',
             'end_datetime' => 'required|date|after:start_datetime',
-            'description' => 'nullable|string',
-            'digital_documents' => ['nullable', 'array'],
-            'digital_documents.*' => ['file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:10240'],
-        ]);
+        ];
+        if (! $reschedulingApproved) {
+            $rules += [
+                'title' => 'required|string|max:255',
+                'event_for' => 'nullable|string|max:5000',
+                'attention_to' => 'nullable|string|max:5000',
+                'campus' => $isUniversityWide
+                    ? ['nullable', 'string', 'max:255']
+                    : ['required', 'string', Rule::in(User::CAMPUSES)],
+                'is_university_wide' => ['nullable', 'boolean'],
+                'notify_offices' => ['nullable', 'array'],
+                'notify_offices.*' => [
+                    'integer',
+                    'distinct',
+                    Rule::exists('users', 'id')->where(fn ($query) => $query->where(fn ($roles) => $roles
+                        ->where('role', 'office')
+                        ->orWhere(fn ($subOffices) => $subOffices
+                            ->where('role', 'office_viewer')
+                            ->where('parent_office_id', $user->id)))),
+                ],
+                'description' => 'nullable|string',
+                'digital_documents' => ['nullable', 'array'],
+                'digital_documents.*' => ['file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:10240'],
+            ];
+        }
+        $validated = $request->validate($rules);
         $start = Carbon::parse($validated['start_datetime']);
         $end = Carbon::parse($validated['end_datetime']);
         $this->validateOfficeHours($start, $end);
 
-        $user = Auth::user();
-        $editId = $request->input('edit_id');
-        $recipientIds = $validated['notify_offices'] ?? [];
-        $campus = $isUniversityWide ? 'All Campus' : $validated['campus'];
+        $recipientIds = $reschedulingApproved ? [] : ($validated['notify_offices'] ?? []);
+        $campus = $reschedulingApproved
+            ? $existingRequest->campus
+            : ($isUniversityWide ? 'All Campus' : $validated['campus']);
         $venue = trim($validated['venue_name']);
 
         // When editing, the request must not count as conflicting with itself
@@ -399,45 +427,70 @@ class OfficeController extends Controller
         }
 
         $files = [];
-        foreach ($request->file('digital_documents', []) as $file) {
-            $files[] = $file->store('event-documents', 'public');
+        if (! $reschedulingApproved) {
+            foreach ($request->file('digital_documents', []) as $file) {
+                $files[] = $file->store('event-documents', 'public');
+            }
         }
 
-        // ---- Editing an existing pending request ----
+        // ---- Editing an existing manageable request ----
         if ($editId) {
-            $existing = EventRequest::where('id', $editId)->where('email', $user->email)->first();
+            $existing = $existingRequest;
 
             if (! $existing) {
                 return back()->withInput()->with('error', 'That request could not be found.');
             }
 
-            if (! in_array($existing->status, EventRequest::EDITABLE_STATUSES, true)) {
+            if (! in_array($existing->status, EventRequest::OFFICE_MANAGEABLE_STATUSES, true)) {
                 return back()->withInput()->with('error', 'Only pending requests can be edited.');
             }
 
-            DB::transaction(function () use ($existing, $request, $validated, $venue, $campus, $isUniversityWide, $files, $user, $requestHistory, $recipientIds): void {
-                $before = $requestHistory->snapshot($existing);
-                $existing->update([
-                    'title' => $request->input('title'),
-                    'venue_name' => $venue,
-                    'event_for' => $validated['event_for'] ?? null,
-                    'attention_to' => $validated['attention_to'] ?? null,
-                    'campus' => $campus,
-                    'is_university_wide' => $isUniversityWide,
-                    'description' => $request->input('description', ''),
-                    'start_datetime' => $request->input('start_datetime'),
-                    'end_datetime' => $request->input('end_datetime'),
-                    'status' => 'pending',
-                    'digital_documents' => $files ?: $existing->digital_documents,
-                    'read_at' => null,
-                ]);
-                $existing->recipients()->sync($recipientIds);
-                $requestHistory->record($user, $existing, 'edited', $before, $requestHistory->snapshot($existing));
-                ActivityLog::record($user->email, 'edited', "Edited request \"{$existing->title}\"");
-            });
+            $reschedulingApproved = $existing->status === 'approved';
+            if ($reschedulingApproved
+                && (! $existing->start_datetime || ! $existing->start_datetime->isFuture() || $start->isPast())) {
+                return back()->withInput()->with('error', 'Only future approved events can be rescheduled to a future date.');
+            }
+
+            try {
+                DB::transaction(function () use ($existing, $request, $validated, $venue, $campus, $isUniversityWide, $files, $user, $requestHistory, $recipientIds, $calendar, $reschedulingApproved): void {
+                    $before = $requestHistory->snapshot($existing);
+                    if ($reschedulingApproved && $existing->google_event_id) {
+                        $calendar->deleteForHistory($existing->google_event_id, $existing->id);
+                    }
+                    $updates = [
+                        'venue_name' => $venue,
+                        'start_datetime' => $validated['start_datetime'],
+                        'end_datetime' => $validated['end_datetime'],
+                        'status' => 'pending',
+                        'google_event_id' => $reschedulingApproved ? null : $existing->google_event_id,
+                        'read_at' => null,
+                    ];
+                    if (! $reschedulingApproved) {
+                        $updates += [
+                            'title' => $request->input('title'),
+                            'event_for' => $validated['event_for'] ?? null,
+                            'attention_to' => $validated['attention_to'] ?? null,
+                            'campus' => $campus,
+                            'is_university_wide' => $isUniversityWide,
+                            'description' => $request->input('description', $existing->description ?? ''),
+                            'digital_documents' => $files ?: $existing->digital_documents,
+                        ];
+                    }
+                    $existing->update($updates);
+                    if (! $reschedulingApproved) {
+                        $existing->recipients()->sync($recipientIds);
+                    }
+                    $requestHistory->record($user, $existing, 'edited', $before, $requestHistory->snapshot($existing));
+                    ActivityLog::record($user->email, 'edited', "Edited request \"{$existing->title}\"");
+                });
+            } catch (\DomainException $exception) {
+                return back()->withInput()->with('error', $exception->getMessage());
+            }
 
             return redirect(route('office.request-status'))
-                ->with('success', 'Your request has been updated.');
+                ->with('success', $reschedulingApproved
+                    ? 'Your reschedule request has been sent to the Planning Office for review.'
+                    : 'Your request has been updated.');
         }
 
         // ---- Creating a new request ----
@@ -491,15 +544,21 @@ class OfficeController extends Controller
     }
 
     /**
-     * Pre-fill the request form to edit an existing pending request (updates it on submit).
+     * Pre-fill the request form to edit a request or reschedule a future approved event.
      */
     public function editRequestForm($id)
     {
         $original = EventRequest::where('id', $id)->where('email', Auth::user()->email)->firstOrFail();
 
-        if (! in_array($original->status, EventRequest::EDITABLE_STATUSES, true)) {
+        if (! in_array($original->status, EventRequest::OFFICE_MANAGEABLE_STATUSES, true)) {
             return redirect(route('office.request-status'))
-                ->with('error', 'Only pending requests can be edited.');
+                ->with('error', 'Only requests awaiting review or future approved events can be changed.');
+        }
+
+        $reschedulingApproved = $original->status === 'approved';
+        if ($reschedulingApproved && (! $original->start_datetime || ! $original->start_datetime->isFuture())) {
+            return redirect(route('office.dashboard') . '#events')
+                ->with('error', 'Only future approved events can be rescheduled.');
         }
 
         return redirect(route('office.add-event'))->withInput([
@@ -514,34 +573,55 @@ class OfficeController extends Controller
             'description' => $original->description,
             'start_datetime' => optional($original->start_datetime)->format('Y-m-d\TH:i'),
             'end_datetime' => optional($original->end_datetime)->format('Y-m-d\TH:i'),
-        ])->with('info', 'Editing request #' . $original->id . '. Update the details and submit to save changes.');
+        ])->with('info', $reschedulingApproved
+            ? 'Rescheduling approved event #' . $original->id . '. Your changes will be reviewed by the Planning Office.'
+            : 'Editing request #' . $original->id . '. Update the details and submit to save changes.')
+            ->with('rescheduling_approved_event', $reschedulingApproved);
     }
 
-    public function cancelRequest($id)
+    public function cancelRequest($id, GoogleCalendarEventService $calendar)
     {
         $user = Auth::user();
         $existing = EventRequest::where('id', $id)->where('email', $user->email)->firstOrFail();
 
-        if (! in_array($existing->status, EventRequest::EDITABLE_STATUSES, true)) {
-            return back()->with('error', 'Only pending requests can be cancelled.');
+        if (! in_array($existing->status, EventRequest::OFFICE_MANAGEABLE_STATUSES, true)) {
+            return back()->with('error', 'Only requests awaiting review or future approved events can be cancelled.');
         }
 
-        DB::transaction(function () use ($existing, $user): void {
-            $history = app(OfficeRequestHistoryService::class);
-            $before = $history->snapshot($existing);
-            $existing->update(['status' => 'cancelled']);
-            $history->record($user, $existing, 'cancelled', $before, $history->snapshot($existing));
-            ActivityLog::record($user->email, 'cancelled', "Cancelled request \"{$existing->title}\"");
-        });
+        $cancellingApprovedEvent = $existing->status === 'approved';
+        if ($cancellingApprovedEvent && (! $existing->start_datetime || ! $existing->start_datetime->isFuture())) {
+            return back()->with('error', 'Only future approved events can be cancelled.');
+        }
 
-        return redirect(route('office.request-status'))
-            ->with('success', 'Request cancelled.');
+        try {
+            DB::transaction(function () use ($existing, $user, $calendar, $cancellingApprovedEvent): void {
+                $history = app(OfficeRequestHistoryService::class);
+                $before = $history->snapshot($existing);
+                if ($cancellingApprovedEvent && $existing->google_event_id) {
+                    $calendar->deleteForHistory($existing->google_event_id, $existing->id);
+                }
+                $existing->update([
+                    'status' => 'cancelled',
+                    'google_event_id' => $cancellingApprovedEvent ? null : $existing->google_event_id,
+                ]);
+                $history->record($user, $existing, 'cancelled', $before, $history->snapshot($existing));
+                ActivityLog::record($user->email, 'cancelled', "Cancelled request \"{$existing->title}\"");
+            });
+        } catch (\DomainException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        return redirect($cancellingApprovedEvent ? route('office.dashboard') . '#events' : route('office.request-status'))
+            ->with('success', $cancellingApprovedEvent ? 'Approved event cancelled.' : 'Request cancelled.');
     }
 
-    public function undoRequest(OfficeRequestHistoryService $requestHistory)
+    public function undoRequest(
+        OfficeRequestHistoryService $requestHistory,
+        GoogleCalendarEventService $calendar
+    )
     {
         try {
-            $requestHistory->undo(Auth::user());
+            $requestHistory->undo(Auth::user(), $calendar);
         } catch (\DomainException $exception) {
             return back()->with('error', $exception->getMessage());
         }
@@ -549,10 +629,13 @@ class OfficeController extends Controller
         return back()->with('success', 'Your last request change was undone.');
     }
 
-    public function redoRequest(OfficeRequestHistoryService $requestHistory)
+    public function redoRequest(
+        OfficeRequestHistoryService $requestHistory,
+        GoogleCalendarEventService $calendar
+    )
     {
         try {
-            $requestHistory->redo(Auth::user());
+            $requestHistory->redo(Auth::user(), $calendar);
         } catch (\DomainException $exception) {
             return back()->with('error', $exception->getMessage());
         }

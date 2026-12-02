@@ -23,6 +23,7 @@ class OfficeRequestHistoryService
         'end_datetime',
         'status',
         'planning_note',
+        'google_event_id',
         'digital_documents',
     ];
 
@@ -78,9 +79,9 @@ class OfficeRequestHistoryService
         ];
     }
 
-    public function undo(User $user): void
+    public function undo(User $user, GoogleCalendarEventService $calendar): void
     {
-        DB::transaction(function () use ($user): void {
+        DB::transaction(function () use ($user, $calendar): void {
             $history = OfficeRequestHistory::where('office_email', $user->email)
                 ->where('is_undone', false)
                 ->latest('id')
@@ -99,19 +100,23 @@ class OfficeRequestHistoryService
                 throw new DomainException('This request has changed since your last action, so it cannot be undone.');
             }
 
+            $before = $history->before_data;
             if ($history->action === 'created') {
                 $event->update(['status' => 'cancelled']);
             } else {
-                $this->restore($event, $history->before_data);
+                $before = $this->restore($event, $history->before_data, $calendar);
             }
 
-            $history->update(['is_undone' => true]);
+            $history->update([
+                'before_data' => $before,
+                'is_undone' => true,
+            ]);
         });
     }
 
-    public function redo(User $user): void
+    public function redo(User $user, GoogleCalendarEventService $calendar): void
     {
-        DB::transaction(function () use ($user): void {
+        DB::transaction(function () use ($user, $calendar): void {
             $history = OfficeRequestHistory::where('office_email', $user->email)
                 ->where('is_undone', true)
                 ->oldest('id')
@@ -130,8 +135,11 @@ class OfficeRequestHistoryService
                 throw new DomainException('This request has changed since it was undone, so it cannot be redone.');
             }
 
-            $this->restore($event, $history->after_data);
-            $history->update(['is_undone' => false]);
+            $after = $this->restore($event, $history->after_data, $calendar);
+            $history->update([
+                'after_data' => $after,
+                'is_undone' => false,
+            ]);
         });
     }
 
@@ -162,17 +170,41 @@ class OfficeRequestHistoryService
     {
         $actual['notify_offices'] ??= [];
         $expected['notify_offices'] ??= [];
+        $actual['google_event_id'] ??= null;
+        $expected['google_event_id'] ??= null;
         ksort($actual);
         ksort($expected);
 
         return $actual === $expected;
     }
 
-    private function restore(EventRequest $event, array $data): void
+    private function restore(EventRequest $event, array $data, GoogleCalendarEventService $calendar): array
     {
         $recipientIds = $data['notify_offices'] ?? [];
-        unset($data['notify_offices']);
-        $event->forceFill($data)->save();
+        $attributes = $data;
+        unset($attributes['notify_offices']);
+        $wasApproved = $event->status === 'approved';
+        $restoringApprovedEvent = ($attributes['status'] ?? null) === 'approved';
+
+        if ($wasApproved
+            && ! $restoringApprovedEvent
+            && $event->google_event_id) {
+            $calendar->deleteForHistory($event->google_event_id, $event->id);
+            $attributes['google_event_id'] = null;
+        }
+
+        $event->forceFill($attributes)->save();
         $event->recipients()->sync($recipientIds);
+
+        if (! $wasApproved
+            && $event->status === 'approved'
+            && $restoringApprovedEvent
+            && ! empty($attributes['google_event_id'])) {
+            $event->google_event_id = $calendar->insertForHistory($event);
+            $event->save();
+            $data['google_event_id'] = $event->google_event_id;
+        }
+
+        return $data;
     }
 }

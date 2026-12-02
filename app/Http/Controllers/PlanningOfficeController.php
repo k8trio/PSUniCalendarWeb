@@ -10,6 +10,7 @@ use App\Services\EventConflictChecker;
 use App\Services\PlanningOfficeDashboard;
 use App\Services\ReportTemplateFonts;
 use App\Services\GoogleCalendarEventService;
+use App\Services\PlanningDecisionHistoryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -200,6 +201,141 @@ class PlanningOfficeController extends Controller
         );
 
         return view('superadmin.dashboard', $data + ['filters' => array_filter($filters)]);
+    }
+
+    public function events()
+    {
+        $events = EventRequest::where('status', 'approved')
+            ->orderByDesc('start_datetime')
+            ->orderByDesc('id')
+            ->get();
+
+        return view('superadmin.events', compact('events'));
+    }
+
+    public function rescheduleEventForm(EventRequest $event)
+    {
+        abort_unless($event->status === 'approved', 404);
+        if (! $event->start_datetime || ! $event->start_datetime->isFuture()) {
+            return redirect()->route('planning_office.events.index')
+                ->with('error', 'Only future approved events can be rescheduled.');
+        }
+
+        $venueOptions = Venue::orderBy('name')->pluck('name')
+            ->merge(EventRequest::distinct()->pluck('venue_name'))
+            ->filter()
+            ->unique(fn ($name) => mb_strtolower(trim($name)))
+            ->sort(SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
+
+        return view('superadmin.reschedule-event', compact('event', 'venueOptions'));
+    }
+
+    public function rescheduleApprovedEvent(
+        Request $request,
+        EventRequest $event,
+        EventConflictChecker $conflictChecker,
+        GoogleCalendarEventService $calendar,
+        PlanningDecisionHistoryService $history
+    ) {
+        abort_unless($event->status === 'approved', 404);
+        if (! $event->start_datetime || ! $event->start_datetime->isFuture()) {
+            return back()->with('error', 'Only future approved events can be rescheduled.');
+        }
+
+        $validated = $request->validate([
+            'venue_name' => ['required', 'string', 'max:255'],
+            'start_datetime' => ['required', 'date'],
+            'end_datetime' => ['required', 'date', 'after:start_datetime'],
+        ]);
+        $start = Carbon::parse($validated['start_datetime']);
+        $end = Carbon::parse($validated['end_datetime']);
+        if ($start->isPast()) {
+            return back()->withInput()->withErrors([
+                'start_datetime' => 'The new date and time must be in the future.',
+            ]);
+        }
+        if (! EventConflictChecker::isWithinOfficeHours($start, $end)) {
+            return back()->withInput()->withErrors([
+                'start_datetime' => 'Events must start and end between 8:00 AM and 5:00 PM.',
+            ]);
+        }
+
+        $venue = trim($validated['venue_name']);
+        $conflicts = $conflictChecker->find(
+            $venue,
+            $event->campus,
+            $start,
+            $end,
+            $event->id
+        );
+        if ($conflicts->isNotEmpty()) {
+            return back()->withInput()->with(
+                'error',
+                'This venue is already booked during that time. Choose another venue or time.'
+            );
+        }
+
+        $before = $history->snapshot($event);
+        $event->venue_name = $venue;
+        $event->start_datetime = $start;
+        $event->end_datetime = $end;
+        $event->read_at = null;
+
+        try {
+            if ($event->google_event_id) {
+                $calendar->updateForHistory($event->google_event_id, $event);
+            } elseif ($calendar->isConfigured()) {
+                $event->google_event_id = $calendar->insertForHistory($event);
+            }
+        } catch (\DomainException $exception) {
+            return back()->withInput()->with('error', $exception->getMessage());
+        }
+
+        DB::transaction(function () use ($event, $history, $before): void {
+            $event->save();
+            $history->record(Auth::user(), $event, 'rescheduled', $before, $history->snapshot($event));
+            ActivityLog::record(
+                Auth::user()->email,
+                'rescheduled',
+                "Rescheduled \"{$event->title}\" to {$event->venue_name} on {$event->start_datetime->format('M j, Y g:i A')}"
+            );
+        });
+
+        return redirect()->route('planning_office.events.index')
+            ->with('success', 'Approved event rescheduled successfully.');
+    }
+
+    public function cancelApprovedEvent(
+        EventRequest $event,
+        GoogleCalendarEventService $calendar,
+        PlanningDecisionHistoryService $history
+    ) {
+        abort_unless($event->status === 'approved', 404);
+        if (! $event->start_datetime || ! $event->start_datetime->isFuture()) {
+            return back()->with('error', 'Only future approved events can be cancelled.');
+        }
+
+        $before = $history->snapshot($event);
+        try {
+            DB::transaction(function () use ($event, $calendar, $history, $before): void {
+                if ($event->google_event_id) {
+                    $calendar->deleteForHistory($event->google_event_id, $event->id);
+                }
+                $event->update([
+                    'status' => 'cancelled',
+                    'google_event_id' => null,
+                    'read_at' => null,
+                ]);
+                $history->record(Auth::user(), $event, 'cancelled', $before, $history->snapshot($event));
+                ActivityLog::record(Auth::user()->email, 'cancelled', "Cancelled approved event \"{$event->title}\"");
+            });
+        } catch (\DomainException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        return redirect()->route('planning_office.events.index')
+            ->with('success', 'Approved event cancelled.');
     }
 
     public function detailedReport(Request $request)

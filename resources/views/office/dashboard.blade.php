@@ -12,6 +12,7 @@
 
     $monthSubmitted = $submittedThisMonth ?? 0;
     $monthApproved = $approvedThisMonth ?? 0;
+    $reschedulingApprovedEvent = (bool) (session('rescheduling_approved_event') || old('rescheduling_approved_event'));
 
     $statusLabel = fn ($status) => \App\Models\EventRequest::statusLabel($status);
     $profileFields = ['name', 'email', 'contact_person', 'contact_number', 'profile_password'];
@@ -31,7 +32,7 @@
     <link href="{{ asset('css/office-dashboard.css') }}" rel="stylesheet">
     <link href="{{ asset('css/ui-feedback.css') }}" rel="stylesheet">
 </head>
-<body class="od-body {{ ($addEventOnly ?? false) ? 'od-add-event-page' : '' }} {{ ($requestStatusOnly ?? false) ? 'od-request-status-page' : '' }} {{ ($activityOnly ?? false) ? 'od-activity-page' : '' }}">
+<body class="od-body {{ ($addEventOnly ?? false) ? 'od-add-event-page' : '' }} {{ ($requestStatusOnly ?? false) ? 'od-request-status-page' : '' }} {{ ($activityOnly ?? false) ? 'od-activity-page' : '' }} {{ ($eventsOnly ?? false) ? 'od-events-page' : '' }}">
     <!-- ================= Sidebar ================= -->
     <aside id="sidebar" class="od-sidebar" aria-label="Main navigation">
         <div class="od-sidebar__inner">
@@ -51,6 +52,10 @@
                 <a href="{{ route('office.dashboard') }}#calendar" data-nav-section="calendar" class="od-nav-link">
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" /></svg>
                     <span class="od-nav-text">Calendar</span>
+                </a>
+                <a href="{{ route('office.events') }}" data-nav-section="events" class="od-nav-link">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3.75 8.25h16.5M5.25 5.25h13.5A2.25 2.25 0 0121 7.5v12a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 19.5v-12a2.25 2.25 0 012.25-2.25z" /><path stroke-linecap="round" stroke-linejoin="round" d="m9 15 2 2 4-4" /></svg>
+                    <span class="od-nav-text">Events</span>
                 </a>
                 <a href="{{ route('office.add-event') }}" data-nav-section="request-form" class="od-nav-link">
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v6m3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
@@ -110,13 +115,15 @@
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" /></svg>
                     </button>
                     <div>
-                        <h1 class="od-topbar__title">{{ ($addEventOnly ?? false) ? (old('edit_id') ? 'Edit Event Request' : 'Add Event') : (($requestStatusOnly ?? false) ? 'Request Status' : (($activityOnly ?? false) ? 'Recent Activity' : 'Office Dashboard')) }}</h1>
+                        <h1 class="od-topbar__title">{{ ($eventsOnly ?? false) ? 'Events' : (($addEventOnly ?? false) ? (old('edit_id') ? ($reschedulingApprovedEvent ? 'Reschedule Event' : 'Edit Event Request') : 'Add Event') : (($requestStatusOnly ?? false) ? 'Request Status' : (($activityOnly ?? false) ? 'Recent Activity' : 'Office Dashboard'))) }}</h1>
                         <p class="od-topbar__sub">{{ now()->format('l, F j, Y') }}</p>
                     </div>
                 </div>
 
                 <div class="od-topbar__actions">
                     @if($addEventOnly ?? false)
+                        <a href="{{ route('office.dashboard') }}" class="od-btn od-btn--ghost no-print">Back to Dashboard</a>
+                    @elseif($eventsOnly ?? false)
                         <a href="{{ route('office.dashboard') }}" class="od-btn od-btn--ghost no-print">Back to Dashboard</a>
                     @elseif($requestStatusOnly ?? false)
                         <a href="{{ route('office.dashboard') }}" class="od-btn od-btn--ghost no-print">Back to Dashboard</a>
@@ -252,18 +259,83 @@
                 </section>
             </div>
 
+            <section id="events" class="od-card">
+                <div class="od-card__head">
+                    <div>
+                        <h2 class="od-card__title">Events</h2>
+                        <p class="od-card__sub">Approved events submitted by your office.</p>
+                    </div>
+                </div>
+
+                @if($approvedOwnEvents->isEmpty())
+                    <p class="od-empty">No approved events yet.</p>
+                @else
+                    <div class="od-table-wrap">
+                        <table class="od-table">
+                            <thead>
+                                <tr>
+                                    <th>Event</th>
+                                    <th>Venue</th>
+                                    <th>Date and time</th>
+                                    <th>Campus</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach($approvedOwnEvents as $event)
+                                    @php($eventFinished = ($event->end_datetime ?? $event->start_datetime)?->isPast() ?? false)
+                                    <tr>
+                                        <td class="od-table__title">{{ $event->title }}</td>
+                                        <td>{{ $event->venue_name }}</td>
+                                        <td>
+                                            {{ $event->start_datetime?->format('M j, Y') }}
+                                            @if($event->start_datetime)
+                                                <small>{{ $event->start_datetime->format('g:i A') }}@if($event->end_datetime) – {{ $event->end_datetime->format('g:i A') }}@endif</small>
+                                            @endif
+                                        </td>
+                                        <td>{{ $event->campus ?: 'All Campus' }}</td>
+                                        <td class="no-print">
+                                            @if($event->start_datetime?->isFuture())
+                                                <div class="od-table__actions">
+                                                    <a href="{{ route('office.requests.edit', $event->id) }}" class="od-link">Reschedule</a>
+                                                    <span class="od-table__sep">·</span>
+                                                    <form method="POST" action="{{ route('office.requests.cancel', $event->id) }}" onsubmit="return confirm('Cancel this approved event? It will be removed from the calendar.');">
+                                                        @csrf
+                                                        <button type="submit" class="od-link od-link--danger">Cancel</button>
+                                                    </form>
+                                                </div>
+                                            @elseif($eventFinished)
+                                                <span class="od-muted">Finished</span>
+                                            @else
+                                                <span class="od-muted">Not available</span>
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </section>
+
             <!-- ===== Tab: Request event ===== -->
             <section id="request-form" class="od-card">
                 <div class="od-card__head">
                     <div>
-                        <h2 class="od-card__title">{{ old('edit_id') ? 'Edit request' : 'Add Event' }}</h2>
+                        <h2 class="od-card__title">{{ $reschedulingApprovedEvent ? 'Reschedule approved event' : (old('edit_id') ? 'Edit request' : 'Add Event') }}</h2>
                         <p class="od-card__sub">The Planning Office reviews every request and checks for schedule conflicts.</p>
+                        @if($reschedulingApprovedEvent)
+                            <p class="od-hint">Only the venue and date/time can be changed. All other event details will stay the same.</p>
+                        @endif
                     </div>
                 </div>
 
                 @if(old('edit_id'))
                     <div class="od-alert od-alert--info" style="justify-content:space-between">
-                        <span>Editing request #{{ old('edit_id') }}.</span>
+                        <span>
+                            {{ $reschedulingApprovedEvent ? 'Rescheduling approved event' : 'Editing request' }} #{{ old('edit_id') }}.
+                            @if($reschedulingApprovedEvent) Your update will be reviewed by the Planning Office.@endif
+                        </span>
                         <a href="{{ route('office.dashboard') }}" class="od-link">Cancel edit</a>
                     </div>
                 @endif
@@ -282,11 +354,14 @@
                 <form id="venue-request-form" action="{{ route('office.request') }}" method="POST" enctype="multipart/form-data" class="od-form" data-availability-url="{{ route('office.availability') }}">
                     @csrf
                     <input type="hidden" name="edit_id" value="{{ old('edit_id') }}">
+                    @if($reschedulingApprovedEvent)
+                        <input type="hidden" name="rescheduling_approved_event" value="1">
+                    @endif
 
                     <div class="od-form-grid">
                         <label class="od-field">
                             <span class="od-label">Subject (Event Title)</span>
-                            <input type="text" name="title" value="{{ old('title') }}" required class="od-input" />
+                            <input type="text" name="title" value="{{ old('title') }}" required class="od-input" {{ $reschedulingApprovedEvent ? 'readonly' : '' }} />
                         </label>
                         <label class="od-field">
                             <span class="od-label">
@@ -305,17 +380,19 @@
                     <div class="od-form-grid">
                         <label class="od-field">
                             <span class="od-label">For (Offices/Officials)</span>
-                            <textarea name="event_for" rows="3" maxlength="5000" class="od-input" placeholder="Separate offices or officials with semicolons">{{ old('event_for') }}</textarea>
+                            <textarea name="event_for" rows="3" maxlength="5000" class="od-input" placeholder="Separate offices or officials with semicolons" {{ $reschedulingApprovedEvent ? 'readonly' : '' }}>{{ old('event_for') }}</textarea>
                         </label>
                         <label class="od-field">
                             <span class="od-label">Attention (Persons/Units)</span>
-                            <textarea name="attention_to" rows="3" maxlength="5000" class="od-input" placeholder="Separate persons or units with semicolons">{{ old('attention_to') }}</textarea>
+                            <textarea name="attention_to" rows="3" maxlength="5000" class="od-input" placeholder="Separate persons or units with semicolons" {{ $reschedulingApprovedEvent ? 'readonly' : '' }}>{{ old('attention_to') }}</textarea>
                         </label>
                     </div>
-                    <p class="od-hint">Separate entries with semicolons. Both fields stay editable so you can use Backspace to organize or remove entries.</p>
+                    @unless($reschedulingApprovedEvent)
+                        <p class="od-hint">Separate entries with semicolons. Both fields stay editable so you can use Backspace to organize or remove entries.</p>
+                    @endunless
 
                     {{-- Who can see the event: venue campus only, or every campus --}}
-                    <fieldset class="od-audience">
+                    <fieldset class="od-audience" {{ $reschedulingApprovedEvent ? 'disabled' : '' }}>
                         <legend class="od-label">Who is this event for?</legend>
                         <div class="od-audience__options">
                             <label class="od-audience__option">
@@ -335,7 +412,7 @@
                         </div>
                     </fieldset>
 
-                    <fieldset class="od-audience" data-notify-offices>
+                    <fieldset class="od-audience" data-notify-offices {{ $reschedulingApprovedEvent ? 'disabled' : '' }}>
                         <legend class="od-label">Notify offices when approved</legend>
                         <p class="od-hint">Selected calendars will show the event after approval. Administrative offices will also receive a notification.</p>
                         <div class="od-audience__options">
@@ -377,7 +454,7 @@
                     <div class="od-form-grid">
                         <label class="od-field" id="campus-field">
                             <span class="od-label">Campus</span>
-                            <select name="campus" id="campus_select" required class="od-input">
+                            <select name="campus" id="campus_select" required class="od-input" {{ $reschedulingApprovedEvent ? 'disabled' : '' }}>
                                 <option value="">Select campus</option>
                                 @foreach(\App\Models\User::CAMPUSES as $campus)
                                     <option value="{{ $campus }}" {{ old('campus') === $campus ? 'selected' : '' }}>{{ $campus }}</option>
@@ -413,11 +490,11 @@
                     <label class="od-field">
                         <span class="od-label">Supporting Documents</span>
                         <p class="od-hint">Optional files for the request. Allowed: pdf, jpg, jpeg, png, doc, docx. @if(old('edit_id'))Leave empty to keep the previously uploaded files.@endif</p>
-                        <input type="file" name="digital_documents[]" multiple class="od-file" />
+                        <input type="file" name="digital_documents[]" multiple class="od-file" {{ $reschedulingApprovedEvent ? 'disabled' : '' }} />
                     </label>
 
                     <div class="od-submit-row">
-                        <button type="submit" id="venue-request-submit" class="od-btn od-btn--primary">{{ old('edit_id') ? 'Update Request' : 'Add Event' }}</button>
+                        <button type="submit" id="venue-request-submit" class="od-btn od-btn--primary">{{ $reschedulingApprovedEvent ? 'Submit Reschedule' : (old('edit_id') ? 'Update Request' : 'Add Event') }}</button>
                         <p id="submit-conflict-note" class="od-submit-note hidden">This venue and time are already booked. Choose another venue or time to continue.</p>
                     </div>
                 </form>
@@ -435,7 +512,7 @@
                     <div class="od-filters">
                         <input type="search" name="q" value="{{ $filterQuery ?? '' }}" placeholder="Search title or venue..." autocomplete="off" class="od-input od-input--sm" aria-label="Search title or venue" />
                         <select name="status" class="od-input od-input--sm" aria-label="Status">
-                            @foreach(['all' => 'All status', 'pending' => 'Pending', 'conflict' => 'Conflict review', 'approved' => 'Approved', 'returned' => 'Returned for revision', 'rejected' => 'Rejected', 'cancelled' => 'Cancelled'] as $value => $label)
+                            @foreach(['all' => 'All status', 'pending' => 'Pending', 'approved' => 'Approved', 'returned' => 'Returned for revision', 'rejected' => 'Rejected', 'cancelled' => 'Cancelled'] as $value => $label)
                                 <option value="{{ $value }}" {{ ($filterStatus ?? 'all') === $value ? 'selected' : '' }}>{{ $label }}</option>
                             @endforeach
                         </select>
@@ -719,6 +796,10 @@
             var requestForm = document.getElementById('request-form');
             var requestStatus = document.getElementById('request-status');
             var activityLog = document.getElementById('activity-log');
+            var dashboardHero = document.querySelector('.od-hero');
+            var dashboardStats = document.querySelector('.od-stats');
+            var dashboardTitle = document.querySelector('.od-topbar__title');
+            var dashboardDefaultTitle = dashboardTitle ? dashboardTitle.textContent : '';
             var navLinks = document.querySelectorAll('[data-nav-section]');
             var calendar;
 
@@ -755,6 +836,23 @@
                     activityLog.classList.toggle('hidden', section !== 'activity-log');
                 }
 
+                var eventsPanel = document.getElementById('events');
+                if (eventsPanel) {
+                    eventsPanel.classList.toggle('hidden', section !== 'events');
+                }
+
+                if (dashboardStats) {
+                    dashboardStats.classList.toggle('hidden', section === 'events');
+                }
+
+                if (dashboardHero) {
+                    dashboardHero.classList.toggle('hidden', section === 'events');
+                }
+
+                if (dashboardTitle) {
+                    dashboardTitle.textContent = section === 'events' ? 'Events' : dashboardDefaultTitle;
+                }
+
                 if (calendar && section === 'calendar') {
                     requestAnimationFrame(function() {
                         calendar.updateSize();
@@ -773,6 +871,10 @@
                     return 'calendar';
                 }
 
+                if (window.location.hash === '#events') {
+                    return 'events';
+                }
+
                 if (window.location.hash === '#request-form') {
                     return 'request-form';
                 }
@@ -783,6 +885,10 @@
 
                 if (window.location.hash === '#activity-log') {
                     return 'activity-log';
+                }
+
+                if (@json($eventsOnly ?? false)) {
+                    return 'events';
                 }
 
                 if (@json($addEventOnly ?? false)) {
@@ -1007,6 +1113,7 @@
                 var audienceInputs = venueForm.querySelectorAll('input[name="is_university_wide"]');
                 var startInput = document.getElementById('start_datetime_input');
                 var endInput = document.getElementById('end_datetime_input');
+                var reschedulingApprovedEvent = @json($reschedulingApprovedEvent);
                 var submitButton = document.getElementById('venue-request-submit');
                 var editIdInput = venueForm.querySelector('input[name="edit_id"]');
                 var availTitle = document.getElementById('availability-title');
@@ -1035,9 +1142,9 @@
                 var syncCampusScope = function () {
                     var universityWide = isUniversityWide();
                     campusField.classList.toggle('hidden', universityWide);
-                    campusSelect.disabled = universityWide;
-                    campusSelect.required = !universityWide;
-                    universityWideCampus.disabled = !universityWide;
+                    campusSelect.disabled = universityWide || reschedulingApprovedEvent;
+                    campusSelect.required = !universityWide && !reschedulingApprovedEvent;
+                    universityWideCampus.disabled = !universityWide || reschedulingApprovedEvent;
                 };
 
                 audienceInputs.forEach(function (input) {
@@ -1052,7 +1159,7 @@
                     return '<li class="od-avail__item">' +
                         '<div><p class="od-avail__item-title">' + escapeHtml(event.title) + '</p>' +
                         '<p class="od-avail__item-meta">' + escapeHtml(event.office) + ' · ' + escapeHtml(event.time) + '</p></div>' +
-                        '<span class="od-badge od-badge--' + escapeHtml(event.status) + '">' + (event.status === 'conflict' ? 'Conflict review' : escapeHtml(event.status.charAt(0).toUpperCase() + event.status.slice(1))) + '</span>' +
+                        '<span class="od-badge od-badge--' + escapeHtml(event.status) + '">' + escapeHtml(event.status.charAt(0).toUpperCase() + event.status.slice(1)) + '</span>' +
                         '</li>';
                 };
 

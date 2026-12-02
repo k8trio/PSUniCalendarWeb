@@ -37,6 +37,7 @@ Route::middleware(['auth', 'role:office'])->group(function () {
 Route::middleware(['auth', 'role:office', 'office.password.change_required'])->prefix('office')->group(function () {
     Route::get('/', [OfficeController::class, 'dashboard'])->name('office.dashboard');
     Route::get('/add-event', [OfficeController::class, 'addEvent'])->name('office.add-event');
+    Route::get('/events', [OfficeController::class, 'events'])->name('office.events');
     Route::get('/request-status', [OfficeController::class, 'requestStatus'])->name('office.request-status');
     Route::get('/recent-activity', [OfficeController::class, 'recentActivity'])->name('office.recent-activity');
     Route::get('/calendar', [OfficeController::class, 'calendar'])->name('office.calendar');
@@ -75,6 +76,10 @@ Route::middleware(['auth', 'role:planning_office'])->prefix('planning-office')->
     Route::get('/calendar', [PlanningOfficeController::class, 'dashboard'])->name('planning_office.calendar');
     Route::get('/add-event', [PlanningOfficeController::class, 'addEvent'])->name('planning_office.add-event');
     Route::post('/add-event', [PlanningOfficeController::class, 'storeEvent'])->name('planning_office.events.store');
+    Route::get('/events', [PlanningOfficeController::class, 'events'])->name('planning_office.events.index');
+    Route::get('/events/{event}/reschedule', [PlanningOfficeController::class, 'rescheduleEventForm'])->name('planning_office.events.reschedule');
+    Route::post('/events/{event}/reschedule', [PlanningOfficeController::class, 'rescheduleApprovedEvent'])->name('planning_office.events.reschedule.update');
+    Route::post('/events/{event}/cancel', [PlanningOfficeController::class, 'cancelApprovedEvent'])->name('planning_office.events.cancel');
     Route::get('/reports/detailed-events', [PlanningOfficeController::class, 'detailedReport'])->name('planning_office.reports.events.preview');
     Route::get('/reports/detailed-events.pdf', [PlanningOfficeController::class, 'downloadDetailedReport'])->name('planning_office.reports.events');
     Route::get('/archive', [PlanningOfficeController::class, 'archive'])->name('planning_office.archive');

@@ -97,12 +97,11 @@ class PlanningDecisionHistoryService
                 throw new DomainException('This event changed after the decision, so it cannot be undone safely.');
             }
 
-            if ($history->decision === 'approved' && $history->after_data['google_event_id']) {
-                $calendar->deleteForHistory($history->after_data['google_event_id'], $event->id);
-            }
-
-            $this->restore($event, $history->before_data);
-            $history->update(['is_undone' => true]);
+            $before = $this->restore($event, $history->before_data, $calendar);
+            $history->update([
+                'before_data' => $before,
+                'is_undone' => true,
+            ]);
             ActivityLog::record($user->email, 'decision_undone', "Undid the {$history->decision} decision for \"{$event->title}\"");
         });
     }
@@ -125,13 +124,7 @@ class PlanningDecisionHistoryService
                 throw new DomainException('This event changed after the decision was undone, so it cannot be redone safely.');
             }
 
-            $after = $history->after_data;
-            if ($history->decision === 'approved' && $after['google_event_id']) {
-                $event->forceFill($after);
-                $after['google_event_id'] = $calendar->insertForHistory($event);
-            }
-
-            $this->restore($event, $after);
+            $after = $this->restore($event, $history->after_data, $calendar);
             $history->update([
                 'after_data' => $after,
                 'is_undone' => false,
@@ -161,8 +154,43 @@ class PlanningDecisionHistoryService
         return $snapshot;
     }
 
-    private function restore(EventRequest $event, array $data): void
+    private function restore(EventRequest $event, array $data, GoogleCalendarEventService $calendar): array
     {
+        $wasApproved = $event->status === 'approved';
+        $restoringApproved = ($data['status'] ?? null) === 'approved';
+        $currentGoogleId = $event->google_event_id;
+        $targetGoogleId = $data['google_event_id'] ?? null;
+
+        if ($wasApproved && $currentGoogleId && $restoringApproved && $targetGoogleId) {
+            $calendarFields = ['title', 'venue_name', 'description', 'start_datetime', 'end_datetime'];
+            $current = $this->snapshot($event);
+            $calendarChanged = collect($calendarFields)->contains(
+                fn (string $field) => ($current[$field] ?? null) !== ($data[$field] ?? null)
+            );
+
+            $event->forceFill($data)->save();
+            if ($calendarChanged) {
+                $calendar->updateForHistory($currentGoogleId, $event);
+            }
+            $event->google_event_id = $currentGoogleId;
+            $event->save();
+            $data['google_event_id'] = $currentGoogleId;
+
+            return $data;
+        }
+
+        if ($wasApproved && $currentGoogleId) {
+            $calendar->deleteForHistory($currentGoogleId, $event->id);
+        }
+
         $event->forceFill($data)->save();
+
+        if ($restoringApproved && ! $currentGoogleId && $targetGoogleId) {
+            $event->google_event_id = $calendar->insertForHistory($event);
+            $event->save();
+            $data['google_event_id'] = $event->google_event_id;
+        }
+
+        return $data;
     }
 }

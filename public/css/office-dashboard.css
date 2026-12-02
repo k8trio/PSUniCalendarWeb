@@ -66,6 +66,7 @@ button { font: inherit; cursor: pointer; }
 .od-add-event-page .od-hero,
 .od-add-event-page .od-stats,
 .od-add-event-page #calendar-panel,
+.od-add-event-page #events,
 .od-add-event-page #request-status,
 .od-add-event-page .od-two-col,
 .od-add-event-page #reminder-banner,
@@ -77,6 +78,7 @@ button { font: inherit; cursor: pointer; }
 .od-request-status-page .od-hero,
 .od-request-status-page .od-stats,
 .od-request-status-page #calendar-panel,
+.od-request-status-page #events,
 .od-request-status-page #request-form,
 .od-request-status-page .od-two-col,
 .od-request-status-page #reminder-banner,
@@ -90,6 +92,7 @@ button { font: inherit; cursor: pointer; }
 .od-activity-page .od-hero,
 .od-activity-page .od-stats,
 .od-activity-page #calendar-panel,
+.od-activity-page #events,
 .od-activity-page #request-form,
 .od-activity-page #request-status,
 .od-activity-page .od-two-col,
@@ -98,6 +101,20 @@ button { font: inherit; cursor: pointer; }
     display: none !important;
 }
 .od-activity-page #activity-log { margin-top: 16px; }
+
+.od-events-page .od-hero,
+.od-events-page .od-stats,
+.od-events-page #calendar-panel,
+.od-events-page #request-form,
+.od-events-page #request-status,
+.od-events-page .od-two-col,
+.od-events-page #reminder-banner,
+.od-events-page #activity-log,
+.od-events-page .od-notif {
+    display: none !important;
+}
+.od-events-page #events { margin-top: 16px; }
+
 .sr-only {
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
