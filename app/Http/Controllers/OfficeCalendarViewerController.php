@@ -27,6 +27,8 @@ class OfficeCalendarViewerController extends Controller
                 'title' => $event->title,
                 'start' => $event->start_datetime,
                 'end' => $event->end_datetime,
+                'kind' => 'event',
+                'color' => '#2563eb',
                 'description' => $event->description,
                 'venue' => $event->venue_name,
                 'campus' => $event->venueCampus(),
@@ -68,7 +70,7 @@ class OfficeCalendarViewerController extends Controller
                 'attention_to' => $advisory->attention_to,
                 'advisory_no' => $advisory->office_advisory_no,
                 'series' => $advisory->series_text,
-                'color' => '#b45309',
+                'color' => '#16a34a',
                 'documents' => $advisory->memo_path
                     ? [[
                         'label' => 'Download advisory memo',

@@ -196,12 +196,11 @@ class PlanningOfficeDashboard
         return $events->where('status', 'approved')
             ->map(function (EventRequest $e) {
                 $universityWide = $e->scope() === EventRequest::SCOPE_UNIVERSITY_WIDE;
-                [$kind, $color] = $universityWide ? ['university', '#047857'] : ['campus', '#4a5690'];
-
                 return [
                     'title' => $e->title,
                     'start' => $e->start_datetime,
                     'end' => $e->end_datetime,
+                    'kind' => 'event',
                     'description' => $e->description,
                     'venue' => $e->venue_name,
                     'campus' => $e->venueCampus(),
@@ -218,8 +217,8 @@ class PlanningOfficeDashboard
                             ]),
                         ])
                         ->all(),
-                    'color' => $color,
-                    'class_names' => ['po-ev--' . $kind],
+                    'color' => '#2563eb',
+                    'class_names' => ['po-ev--event'],
                 ];
             })
             ->values();
@@ -243,7 +242,8 @@ class PlanningOfficeDashboard
                 'attention_to' => $advisory->attention_to,
                 'advisory_no' => $advisory->office_advisory_no,
                 'series' => $advisory->series_text,
-                'color' => '#b45309',
+                'color' => '#16a34a',
+                'class_names' => ['po-ev--advisory'],
                 'documents' => $advisory->memo_path
                     ? [[
                         'label' => 'Download advisory memo',

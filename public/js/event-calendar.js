@@ -182,10 +182,10 @@
                 ? ' · ' + s.totalDays + ' days'
                 : ' – ' + fmtTime(s.end));
             var venue = ev.kind === 'advisory' ? 'Advisory' : (ev.venue || 'Venue TBD');
-            return '<button type="button" class="ec-item" data-ec-index="' + i + '">' +
+            return '<button type="button" class="ec-item' + (ev.kind === 'advisory' ? ' ec-item--advisory' : '') + '" data-ec-index="' + i + '">' +
                 '<span class="ec-item__top">' +
                     '<span class="ec-item__title">' + esc(ev.title || 'Untitled event') + '</span>' +
-                    '<span class="ec-item__venue">' + esc(venue) + '</span>' +
+                    '<span class="ec-item__venue' + (ev.kind === 'advisory' ? ' ec-item__venue--advisory' : '') + '">' + esc(venue) + '</span>' +
                 '</span>' +
                 '<span class="ec-item__when">' + esc(when) + '</span>' +
                 '<span class="ec-item__more">View details →</span>' +
@@ -235,8 +235,8 @@
             } else {
                 fcEvent.end = ev.end || ev.start;
             }
-            // Optional per-event look (e.g. Planning Office: pending / conflict / university-wide)
-            if (ev.color) fcEvent.backgroundColor = fcEvent.borderColor = ev.color;
+            var color = ev.kind === 'advisory' ? '#16a34a' : '#2563eb';
+            fcEvent.backgroundColor = fcEvent.borderColor = color;
             if (ev.class_names) fcEvent.classNames = ev.class_names;
             return fcEvent;
         }
@@ -284,10 +284,10 @@
                       fmt(s.end, { weekday: 'short', month: 'short', day: 'numeric' }) + ', ' + fmtTime(s.end);
                 var venue = ev.kind === 'advisory' ? 'Advisory' : (ev.venue || 'Venue TBD');
 
-                return '<button type="button" class="ec-item" data-ec-index="' + i + '">' +
+                return '<button type="button" class="ec-item' + (ev.kind === 'advisory' ? ' ec-item--advisory' : '') + '" data-ec-index="' + i + '">' +
                     '<span class="ec-item__top">' +
                         '<span class="ec-item__title">' + esc(ev.title || 'Untitled event') + '</span>' +
-                        '<span class="ec-item__venue">' + esc(venue) + '</span>' +
+                        '<span class="ec-item__venue' + (ev.kind === 'advisory' ? ' ec-item__venue--advisory' : '') + '">' + esc(venue) + '</span>' +
                     '</span>' +
                     '<span class="ec-item__when">' + esc(when) + '</span>' +
                     '<span class="ec-item__more">View details →</span>' +
@@ -317,7 +317,7 @@
             showNonCurrentDates: false,          // hide the grayed-out days of the previous/next month
             fixedWeekCount: false,               // only as many week rows as the month needs
             eventDisplay: 'block',
-            eventColor: '#4a5690',
+            eventColor: '#2563eb',
             dayMaxEvents: 3,                     // "+N more" link when a day gets crowded
             height: 'auto',
 
@@ -333,6 +333,7 @@
                 var ev = info.event.extendedProps.raw;
                 info.el.setAttribute('title', (ev.title || 'Untitled event') + '\n' + whenText(ev) + (ev.venue ? '\n' + ev.venue : ''));
                 info.el.classList.add('ec-event');
+                info.el.classList.toggle('ec-event--advisory', ev.kind === 'advisory');
             },
             eventClick: function (info) {
                 info.jsEvent.preventDefault();
