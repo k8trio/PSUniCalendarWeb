@@ -40,7 +40,17 @@
                         @if($request->digital_documents)
                             <div class="po-review__docs">
                                 @foreach($request->digital_documents as $document)
-                                    <a class="od-link" href="{{ asset('storage/' . $document) }}" target="_blank" rel="noopener">Document {{ $loop->iteration }}</a>
+                                    <a
+                                        class="od-link"
+                                        href="{{ route('planning_office.events.documents.show', [
+                                            'event' => $request,
+                                            'documentIndex' => $loop->iteration,
+                                        ]) }}"
+                                        target="_blank"
+                                        rel="noopener"
+                                    >
+                                        Document {{ $loop->iteration }}
+                                    </a>
                                 @endforeach
                             </div>
                         @endif
