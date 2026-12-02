@@ -7,6 +7,7 @@ use App\Models\ActivityLog;
 use App\Models\EventRequest;
 use App\Models\FavoriteVenue;
 use App\Models\OfficeRequestHistory;
+use App\Models\PlanningOfficeAdvisory;
 use App\Services\EventConflictChecker;
 use App\Services\GoogleCalendarEventService;
 use App\Services\OfficeRequestHistoryService;
@@ -70,6 +71,39 @@ class OfficeController extends Controller
                 ];
             })
             ->values();   // re-index after sortBy so it becomes a JSON list, not an object
+
+        $calendarAdvisories = PlanningOfficeAdvisory::query()
+            ->with('creator')
+            ->where(fn ($query) => $query
+                ->where('created_by', $user->id)
+                ->orWhereHas('recipients', fn ($recipients) => $recipients->whereKey($user->id)))
+            ->orderByDesc('created_at')
+            ->get()
+            ->map(fn (PlanningOfficeAdvisory $advisory) => [
+                'title' => 'Advisory: ' . $advisory->subject,
+                'start' => $advisory->created_at->toDateString(),
+                'all_day' => true,
+                'kind' => 'advisory',
+                'description' => null,
+                'venue' => null,
+                'office' => $advisory->creator?->name ?? 'Planning Office',
+                'office_filter' => User::UNIVERSITY_OFFICE_ACCOUNT_LABELS[$advisory->creator?->email] ?? 'Other offices',
+                'event_for' => $advisory->event_for,
+                'attention_to' => $advisory->attention_to,
+                'advisory_no' => $advisory->office_advisory_no,
+                'series' => $advisory->series_text,
+                'color' => '#b45309',
+                'documents' => $advisory->memo_path
+                    ? [[
+                        'label' => 'Download advisory memo',
+                        'url' => route('office.advisories.memo.show', $advisory),
+                    ]]
+                    : [],
+            ]);
+        $events = $events
+            ->concat($calendarAdvisories)
+            ->sortBy(fn (array $event) => Carbon::parse($event['start'])->getTimestamp())
+            ->values();
 
         // ---- This office's own requests (unfiltered) ----
         $ownRequests = EventRequest::where('email', $email)
@@ -137,8 +171,31 @@ class OfficeController extends Controller
             'end_datetime' => $event->end_datetime,
             'planning_note' => null,
         ]);
+        $advisoryNotifications = $user->notifiedAdvisories()
+            ->orderByDesc('planning_office_advisories.created_at')
+            ->get()
+            ->map(fn (PlanningOfficeAdvisory $advisory) => (object) [
+                'id' => 'advisory-' . $advisory->id,
+                'kind' => 'advisory',
+                'title' => $advisory->subject,
+                'status' => 'approved',
+                'read_at' => $advisory->pivot->read_at,
+                'updated_at' => $advisory->created_at,
+                'venue_name' => null,
+                'campus' => null,
+                'start_datetime' => null,
+                'end_datetime' => null,
+                'planning_note' => null,
+                'event_for' => $advisory->event_for,
+                'attention_to' => $advisory->attention_to,
+                'memo_url' => $advisory->memo_path
+                    ? route('office.advisories.memo.show', $advisory)
+                    : null,
+                'memo_name' => $advisory->memo_original_name,
+            ]);
         $allNotifications = $statusNotifications
             ->concat($addedEventNotifications)
+            ->concat($advisoryNotifications)
             ->sortBy([
                 fn ($a, $b) => ($a->read_at === null ? 0 : 1) <=> ($b->read_at === null ? 0 : 1),
                 fn ($a, $b) => $b->updated_at <=> $a->updated_at,
@@ -259,6 +316,28 @@ class OfficeController extends Controller
         return Storage::disk('public')->response($path, basename($path), [], 'inline');
     }
 
+    public function advisoryMemo(PlanningOfficeAdvisory $advisory)
+    {
+        $user = Auth::user();
+        abort_unless(
+            (int) $advisory->created_by === $user->id
+                || $advisory->recipients()->whereKey($user->id)->exists(),
+            404
+        );
+        abort_unless(
+            is_string($advisory->memo_path)
+                && str_starts_with($advisory->memo_path, 'advisory-memos/')
+                && basename($advisory->memo_path) === substr($advisory->memo_path, strlen('advisory-memos/')),
+            404
+        );
+        abort_unless(Storage::disk('public')->exists($advisory->memo_path), 404);
+
+        return Storage::disk('public')->download(
+            $advisory->memo_path,
+            basename($advisory->memo_original_name ?: $advisory->memo_path)
+        );
+    }
+
     /**
      * Live availability check for the request form (called while the office is typing).
      * Uses the same EventConflictChecker as requestVenue(), so the result always
@@ -362,6 +441,13 @@ class OfficeController extends Controller
     {
         $user = Auth::user();
         $editId = $request->input('edit_id');
+        $request->validate([
+            'entry_type' => ['sometimes', 'required', Rule::in(['event', 'advisory'])],
+        ]);
+        if (! $editId && $request->input('entry_type', 'event') === 'advisory') {
+            return $this->publishOfficeAdvisory($request, $user);
+        }
+
         $existingRequest = $editId
             ? EventRequest::where('id', $editId)->where('email', $user->email)->first()
             : null;
@@ -384,20 +470,11 @@ class OfficeController extends Controller
                     ? ['nullable', 'string', 'max:255']
                     : ['required', 'string', Rule::in(User::CAMPUSES)],
                 'is_university_wide' => ['nullable', 'boolean'],
-                'notify_offices' => ['nullable', 'array'],
-                'notify_offices.*' => [
-                    'integer',
-                    'distinct',
-                    Rule::exists('users', 'id')->where(fn ($query) => $query->where(fn ($roles) => $roles
-                        ->where('role', 'office')
-                        ->orWhere(fn ($subOffices) => $subOffices
-                            ->where('role', 'office_viewer')
-                            ->where('parent_office_id', $user->id)))),
-                ],
                 'description' => 'nullable|string',
                 'digital_documents' => ['nullable', 'array'],
                 'digital_documents.*' => ['file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:10240'],
             ];
+            $rules += $this->officeRecipientRules($user);
         }
         $validated = $request->validate($rules);
         $start = Carbon::parse($validated['start_datetime']);
@@ -520,6 +597,61 @@ class OfficeController extends Controller
 
         return redirect(route('office.request-status'))
             ->with('success', 'Event request submitted. It is now awaiting Planning Office review.');
+    }
+
+    private function publishOfficeAdvisory(Request $request, User $user)
+    {
+        $validated = $request->validate([
+            'office_advisory_no' => ['nullable', 'string', 'max:255'],
+            'series_text' => ['nullable', 'string', 'max:255'],
+            'subject' => ['required', 'string', 'max:255'],
+            'event_for' => ['nullable', 'string', 'max:5000'],
+            'attention_to' => ['nullable', 'string', 'max:5000'],
+            'notify_offices' => ['required', 'array', 'min:1'],
+            'advisory_memo' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:10240'],
+        ] + $this->officeRecipientRules($user), [
+            'notify_offices.required' => 'Select at least one office or suboffice to receive the advisory.',
+            'advisory_memo.uploaded' => 'The advisory memo could not be uploaded. Use a PDF, JPG, JPEG, PNG, DOC, or DOCX file no larger than 10 MB, then try again.',
+        ]);
+
+        $memoFile = $request->file('advisory_memo');
+        $memoPath = $memoFile?->store('advisory-memos', 'public');
+        $recipientIds = $validated['notify_offices'];
+
+        DB::transaction(function () use ($user, $validated, $memoFile, $memoPath, $recipientIds): void {
+            $advisory = PlanningOfficeAdvisory::create([
+                'created_by' => $user->id,
+                'office_advisory_no' => $validated['office_advisory_no'] ?? null,
+                'series_text' => $validated['series_text'] ?? null,
+                'subject' => $validated['subject'],
+                'event_for' => $validated['event_for'] ?? null,
+                'attention_to' => $validated['attention_to'] ?? null,
+                'memo_path' => $memoPath,
+                'memo_original_name' => $memoFile?->getClientOriginalName(),
+            ]);
+            $advisory->recipients()->sync($recipientIds);
+
+            ActivityLog::record($user->email, 'published', "Published advisory \"{$advisory->subject}\"");
+        });
+
+        return redirect(route('office.add-event'))
+            ->with('success', 'Advisory published to the selected offices and suboffices.');
+    }
+
+    private function officeRecipientRules(User $user): array
+    {
+        return [
+            'notify_offices' => ['nullable', 'array'],
+            'notify_offices.*' => [
+                'integer',
+                'distinct',
+                Rule::exists('users', 'id')->where(fn ($query) => $query->where(fn ($roles) => $roles
+                    ->where('role', 'office')
+                    ->orWhere(fn ($subOffices) => $subOffices
+                        ->where('role', 'office_viewer')
+                        ->where('parent_office_id', $user->id)))),
+            ],
+        ];
     }
 
     /**
@@ -691,6 +823,10 @@ class OfficeController extends Controller
             ->whereNull('read_at')
             ->update(['read_at' => now()]);
         DB::table('event_request_recipients')
+            ->where('user_id', $user->id)
+            ->whereNull('read_at')
+            ->update(['read_at' => now(), 'updated_at' => now()]);
+        DB::table('planning_office_advisory_recipients')
             ->where('user_id', $user->id)
             ->whereNull('read_at')
             ->update(['read_at' => now(), 'updated_at' => now()]);

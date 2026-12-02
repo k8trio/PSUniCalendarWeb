@@ -83,6 +83,13 @@ class User extends Authenticatable
             ->withTimestamps();
     }
 
+    public function notifiedAdvisories(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(PlanningOfficeAdvisory::class, 'planning_office_advisory_recipients')
+            ->withPivot('read_at')
+            ->withTimestamps();
+    }
+
     /**
      * Can this account see an event held at the given campus?
      * University-wide offices see everything; a campus office sees its own campus

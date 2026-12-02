@@ -17,7 +17,7 @@
     </a>
     <a href="{{ route('planning_office.reports.added-events.preview') }}"
        class="od-btn od-btn--ghost od-btn--sm">
-        Planning Office Added Events Report
+        Planning Office Events &amp; Advisories Report
     </a>
 @endsection
 @push('head')

@@ -59,7 +59,7 @@
                 </a>
                 <a href="{{ route('office.add-event') }}" data-nav-section="request-form" class="od-nav-link">
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v6m3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                    <span class="od-nav-text">Add Event</span>
+                    <span class="od-nav-text">Add Event / Advisory</span>
                 </a>
                 <a href="{{ route('office.request-status') }}" data-nav-section="request-status" class="od-nav-link">
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zM3.75 12h.007v.008H3.75V12zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm-.375 5.25h.007v.008H3.75v-.008zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" /></svg>
@@ -115,7 +115,7 @@
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" /></svg>
                     </button>
                     <div>
-                        <h1 class="od-topbar__title">{{ ($eventsOnly ?? false) ? 'Events' : (($addEventOnly ?? false) ? (old('edit_id') ? ($reschedulingApprovedEvent ? 'Reschedule Event' : 'Edit Event Request') : 'Add Event') : (($requestStatusOnly ?? false) ? 'Request Status' : (($activityOnly ?? false) ? 'Recent Activity' : 'Office Dashboard'))) }}</h1>
+                        <h1 class="od-topbar__title">{{ ($eventsOnly ?? false) ? 'Events' : (($addEventOnly ?? false) ? (old('edit_id') ? ($reschedulingApprovedEvent ? 'Reschedule Event' : 'Edit Event Request') : 'Add Event or Advisory') : (($requestStatusOnly ?? false) ? 'Request Status' : (($activityOnly ?? false) ? 'Recent Activity' : 'Office Dashboard'))) }}</h1>
                         <p class="od-topbar__sub">{{ now()->format('l, F j, Y') }}</p>
                     </div>
                 </div>
@@ -130,7 +130,7 @@
                     @elseif($activityOnly ?? false)
                         <a href="{{ route('office.dashboard') }}" class="od-btn od-btn--ghost no-print">Back to Dashboard</a>
                     @else
-                        <a href="{{ route('office.add-event') }}" class="od-btn od-btn--primary no-print">Add Event</a>
+                        <a href="{{ route('office.add-event') }}" class="od-btn od-btn--primary no-print">Add Event / Advisory</a>
                     @endif
                     <!-- Notification bell -->
                     <div class="od-notif">
@@ -159,7 +159,9 @@
                                     <button type="button" class="od-dropdown__item {{ $n->read_at ? '' : 'od-dropdown__item--unread' }}" data-open-notifications="{{ $n->id }}">
                                         <p class="od-dropdown__item-title">{{ $n->title }}</p>
                                         <p class="od-dropdown__item-meta">
-                                            @if($n->kind === 'added')
+                                            @if($n->kind === 'advisory')
+                                                Advisory published to your office
+                                            @elseif($n->kind === 'added')
                                                 Event added to your calendar
                                             @else
                                                 Status changed to
@@ -322,8 +324,8 @@
             <section id="request-form" class="od-card">
                 <div class="od-card__head">
                     <div>
-                        <h2 class="od-card__title">{{ $reschedulingApprovedEvent ? 'Reschedule approved event' : (old('edit_id') ? 'Edit request' : 'Add Event') }}</h2>
-                        <p class="od-card__sub">The Planning Office reviews every request and checks for schedule conflicts.</p>
+                        <h2 class="od-card__title">{{ $reschedulingApprovedEvent ? 'Reschedule approved event' : (old('edit_id') ? 'Edit request' : 'Add Event or Advisory') }}</h2>
+                        <p class="od-card__sub">{{ $reschedulingApprovedEvent ? 'The Planning Office reviews every reschedule request and checks for schedule conflicts.' : 'Submit an event request for review or publish an advisory immediately to selected offices.' }}</p>
                         @if($reschedulingApprovedEvent)
                             <p class="od-hint">Only the venue and date/time can be changed. All other event details will stay the same.</p>
                         @endif
@@ -341,7 +343,7 @@
                 @endif
 
                 @if($favoriteVenues->count())
-                    <div style="margin-bottom:18px">
+                    <div id="favorite-venues" style="margin-bottom:18px">
                         <p class="od-section-label">Favorite venues</p>
                         <div class="od-chips">
                             @foreach($favoriteVenues as $fav)
@@ -358,9 +360,60 @@
                         <input type="hidden" name="rescheduling_approved_event" value="1">
                     @endif
 
+                    @unless(old('edit_id'))
+                        <fieldset class="od-audience">
+                            <legend class="od-label">What would you like to add?</legend>
+                            <div class="od-audience__options">
+                                <label class="od-audience__option">
+                                    <input type="radio" name="entry_type" value="event" required {{ old('entry_type', 'event') === 'event' ? 'checked' : '' }} />
+                                    <span><strong>Event</strong><small>Submit a scheduled activity for Planning Office approval.</small></span>
+                                </label>
+                                <label class="od-audience__option">
+                                    <input type="radio" name="entry_type" value="advisory" {{ old('entry_type') === 'advisory' ? 'checked' : '' }} />
+                                    <span><strong>Advisory</strong><small>Publish an official notice immediately to selected offices.</small></span>
+                                </label>
+                            </div>
+                        </fieldset>
+
+                        <div id="office-advisory-fields" {{ old('entry_type', 'event') === 'advisory' ? '' : 'hidden' }}>
+                            <div class="od-form-grid">
+                                <label class="od-field">
+                                    <span class="od-label">Office Advisory No.</span>
+                                    <input type="text" name="office_advisory_no" value="{{ old('office_advisory_no') }}" maxlength="255" class="od-input" />
+                                </label>
+                                <label class="od-field">
+                                    <span class="od-label">Series</span>
+                                    <input type="text" name="series_text" value="{{ old('series_text') }}" maxlength="255" class="od-input" />
+                                </label>
+                            </div>
+                            <div class="od-form-grid">
+                                <label class="od-field">
+                                    <span class="od-label">Subject</span>
+                                    <input type="text" name="subject" value="{{ old('subject') }}" required class="od-input" />
+                                </label>
+                                <label class="od-field">
+                                    <span class="od-label">Advisory Memo</span>
+                                    <input type="file" name="advisory_memo" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" class="od-file" />
+                                    <span class="od-hint">Optional. PDF, JPG, JPEG, PNG, DOC, or DOCX; maximum 10 MB.</span>
+                                </label>
+                            </div>
+                            <div class="od-form-grid">
+                                <label class="od-field">
+                                    <span class="od-label">For (Offices/Officials)</span>
+                                    <textarea name="event_for" rows="3" maxlength="5000" class="od-input" placeholder="Separate offices or officials with semicolons">{{ old('event_for') }}</textarea>
+                                </label>
+                                <label class="od-field">
+                                    <span class="od-label">Attention (Persons/Units)</span>
+                                    <textarea name="attention_to" rows="3" maxlength="5000" class="od-input" placeholder="Separate persons or units with semicolons">{{ old('attention_to') }}</textarea>
+                                </label>
+                            </div>
+                        </div>
+                    @endunless
+
+                    <div id="office-event-fields" {{ old('entry_type') === 'advisory' && !old('edit_id') ? 'hidden' : '' }}>
                     <div class="od-form-grid">
                         <label class="od-field">
-                            <span class="od-label">Subject (Event Title)</span>
+                            <span class="od-label">Event Title</span>
                             <input type="text" name="title" value="{{ old('title') }}" required class="od-input" {{ $reschedulingApprovedEvent ? 'readonly' : '' }} />
                         </label>
                         <label class="od-field">
@@ -412,45 +465,6 @@
                         </div>
                     </fieldset>
 
-                    <fieldset class="od-audience" data-notify-offices {{ $reschedulingApprovedEvent ? 'disabled' : '' }}>
-                        <legend class="od-label">Notify offices when approved</legend>
-                        <p class="od-hint">Selected calendars will show the event after approval. Administrative offices will also receive a notification.</p>
-                        <div class="od-audience__options">
-                            <section class="od-audience__section" aria-label="Administrative Offices">
-                                <h3 class="od-audience__section-title">Administrative Offices</h3>
-                                <label class="od-audience__option">
-                                    <input type="checkbox" data-notify-all="administrative" />
-                                    <span><strong>All administrative offices</strong><small>Select every administrative office.</small></span>
-                                </label>
-                                <div class="od-audience__options">
-                                    @foreach($offices as $office)
-                                        <label class="od-audience__option">
-                                            <input type="checkbox" name="notify_offices[]" value="{{ $office->id }}" data-notify-office="administrative" {{ in_array((string) $office->id, array_map('strval', (array) old('notify_offices', [])), true) ? 'checked' : '' }} />
-                                            <span><strong>{{ $office->name }}</strong><small>{{ $office->email }}</small></span>
-                                        </label>
-                                    @endforeach
-                                </div>
-                            </section>
-                            @if($subOffices->isNotEmpty())
-                                <section class="od-audience__section" aria-label="Suboffices">
-                                    <h3 class="od-audience__section-title">Suboffices</h3>
-                                    <label class="od-audience__option">
-                                        <input type="checkbox" data-notify-all="suboffices" />
-                                        <span><strong>All suboffices</strong><small>Select every suboffice under {{ $user->name }}.</small></span>
-                                    </label>
-                                    <div class="od-audience__options">
-                                        @foreach($subOffices as $subOffice)
-                                            <label class="od-audience__option">
-                                                <input type="checkbox" name="notify_offices[]" value="{{ $subOffice->id }}" data-notify-office="suboffices" {{ in_array((string) $subOffice->id, array_map('strval', (array) old('notify_offices', [])), true) ? 'checked' : '' }} />
-                                                <span><strong>{{ $subOffice->name }}</strong><small>{{ $subOffice->email }} · {{ $subOffice->parentOffice->name }}</small></span>
-                                            </label>
-                                        @endforeach
-                                    </div>
-                                </section>
-                            @endif
-                        </div>
-                    </fieldset>
-
                     <div class="od-form-grid">
                         <label class="od-field" id="campus-field">
                             <span class="od-label">Campus</span>
@@ -492,6 +506,46 @@
                         <p class="od-hint">Optional files for the request. Allowed: pdf, jpg, jpeg, png, doc, docx. @if(old('edit_id'))Leave empty to keep the previously uploaded files.@endif</p>
                         <input type="file" name="digital_documents[]" multiple class="od-file" {{ $reschedulingApprovedEvent ? 'disabled' : '' }} />
                     </label>
+                    </div>
+
+                    <fieldset class="od-audience" data-notify-offices {{ $reschedulingApprovedEvent ? 'disabled' : '' }}>
+                        <legend class="od-label">Notify offices or suboffices</legend>
+                        <p class="od-hint">Advisories are published immediately to selected recipients. Event requests are shared with selected offices after Planning Office approval. Select at least one recipient for an advisory.</p>
+                        <div class="od-audience__options">
+                            <section class="od-audience__section" aria-label="Administrative Offices">
+                                <h3 class="od-audience__section-title">Administrative Offices</h3>
+                                <label class="od-audience__option">
+                                    <input type="checkbox" data-notify-all="administrative" />
+                                    <span><strong>All administrative offices</strong><small>Select every administrative office.</small></span>
+                                </label>
+                                <div class="od-audience__options">
+                                    @foreach($offices as $office)
+                                        <label class="od-audience__option">
+                                            <input type="checkbox" name="notify_offices[]" value="{{ $office->id }}" data-notify-office="administrative" {{ in_array((string) $office->id, array_map('strval', (array) old('notify_offices', [])), true) ? 'checked' : '' }} />
+                                            <span><strong>{{ $office->name }}</strong><small>{{ $office->email }}</small></span>
+                                        </label>
+                                    @endforeach
+                                </div>
+                            </section>
+                            @if($subOffices->isNotEmpty())
+                                <section class="od-audience__section" aria-label="Suboffices">
+                                    <h3 class="od-audience__section-title">Suboffices</h3>
+                                    <label class="od-audience__option">
+                                        <input type="checkbox" data-notify-all="suboffices" />
+                                        <span><strong>All suboffices</strong><small>Select every suboffice under {{ $user->name }}.</small></span>
+                                    </label>
+                                    <div class="od-audience__options">
+                                        @foreach($subOffices as $subOffice)
+                                            <label class="od-audience__option">
+                                                <input type="checkbox" name="notify_offices[]" value="{{ $subOffice->id }}" data-notify-office="suboffices" {{ in_array((string) $subOffice->id, array_map('strval', (array) old('notify_offices', [])), true) ? 'checked' : '' }} />
+                                                <span><strong>{{ $subOffice->name }}</strong><small>{{ $subOffice->email }} · {{ $subOffice->parentOffice->name }}</small></span>
+                                            </label>
+                                        @endforeach
+                                    </div>
+                                </section>
+                            @endif
+                        </div>
+                    </fieldset>
 
                     <div class="od-submit-row">
                         <button type="submit" id="venue-request-submit" class="od-btn od-btn--primary">{{ $reschedulingApprovedEvent ? 'Submit Reschedule' : (old('edit_id') ? 'Update Request' : 'Add Event') }}</button>
@@ -628,23 +682,45 @@
                         <li id="notification-{{ $n->id }}" class="od-notif {{ $n->read_at ? '' : 'od-notif--unread' }}">
                             <div class="od-notif__top">
                                 <p class="od-notif__title">{{ $n->title }}</p>
-                                <span class="od-badge od-badge--{{ $n->status }}">{{ $n->kind === 'added' ? 'Added to calendar' : $statusLabel($n->status) }}</span>
+                                <span class="od-badge od-badge--{{ $n->status }}">
+                                    @if($n->kind === 'advisory')
+                                        Advisory
+                                    @elseif($n->kind === 'added')
+                                        Added to calendar
+                                    @else
+                                        {{ $statusLabel($n->status) }}
+                                    @endif
+                                </span>
                             </div>
                             <p class="od-notif__meta">
-                                @if($n->kind === 'added')
+                                @if($n->kind === 'advisory')
+                                    An office advisory was published to your office
+                                @elseif($n->kind === 'added')
                                     The Planning Office added this event to your calendar
                                 @else
                                     The Planning Office {{ ['conflict' => 'flagged a schedule conflict on', 'returned' => 'returned for revision'][$n->status] ?? $n->status }} this request
                                 @endif
                                 · <time datetime="{{ $n->updated_at?->toIso8601String() }}" title="{{ $n->updated_at?->format('M j, Y g:i A') }}">{{ $n->updated_at?->diffForHumans() }}</time>
                             </p>
-                            <p class="od-notif__event">
-                                {{ $n->venue_name }}@if($n->campus) · {{ $n->campus }}@endif
-                                · {{ $n->start_datetime?->format('M j, Y g:i A') }}
-                                @if($n->end_datetime)
-                                    – {{ $n->end_datetime->isSameDay($n->start_datetime) ? $n->end_datetime->format('g:i A') : $n->end_datetime->format('M j, Y g:i A') }}
+                            @if($n->kind === 'advisory')
+                                @if($n->event_for)
+                                    <p class="od-notif__event"><strong>For:</strong> {{ $n->event_for }}</p>
                                 @endif
-                            </p>
+                                @if($n->attention_to)
+                                    <p class="od-notif__event"><strong>Attention:</strong> {{ $n->attention_to }}</p>
+                                @endif
+                                @if($n->memo_url)
+                                    <p class="od-notif__event"><a href="{{ $n->memo_url }}">Download {{ $n->memo_name ?: 'advisory memo' }}</a></p>
+                                @endif
+                            @else
+                                <p class="od-notif__event">
+                                    {{ $n->venue_name }}@if($n->campus) · {{ $n->campus }}@endif
+                                    · {{ $n->start_datetime?->format('M j, Y g:i A') }}
+                                    @if($n->end_datetime)
+                                        – {{ $n->end_datetime->isSameDay($n->start_datetime) ? $n->end_datetime->format('g:i A') : $n->end_datetime->format('M j, Y g:i A') }}
+                                    @endif
+                                </p>
+                            @endif
                             @if($n->planning_note)
                                 <p class="od-timeline__note">Planning Office: {{ $n->planning_note }}</p>
                             @endif
@@ -1267,7 +1343,48 @@
                     availTimer = setTimeout(runAvailabilityCheck, 400);
                 };
 
+                var entryTypeRadios = venueForm.querySelectorAll('input[name="entry_type"]');
+                var eventFields = document.getElementById('office-event-fields');
+                var advisoryFields = document.getElementById('office-advisory-fields');
+                var favoriteVenues = document.getElementById('favorite-venues');
+                var updateEntryType = function () {
+                    if (!entryTypeRadios.length || !advisoryFields) return;
+
+                    var selectedType = venueForm.querySelector('input[name="entry_type"]:checked').value;
+                    var isAdvisory = selectedType === 'advisory';
+                    eventFields.hidden = isAdvisory;
+                    advisoryFields.hidden = !isAdvisory;
+                    [eventFields, advisoryFields].forEach(function (panel) {
+                        panel.querySelectorAll('input, select, textarea, button').forEach(function (field) {
+                            field.disabled = panel.hidden;
+                        });
+                    });
+                    if (favoriteVenues) favoriteVenues.classList.toggle('hidden', isAdvisory);
+                    submitButton.textContent = isAdvisory ? 'Publish Advisory' : 'Add Event';
+
+                    if (isAdvisory) {
+                        clearTimeout(availTimer);
+                        if (availController) {
+                            availController.abort();
+                            availController = null;
+                        }
+                        lastQuery = null;
+                        availPanel.dataset.state = 'idle';
+                        availPanel.classList.add('hidden');
+                        submitNote.classList.add('hidden');
+                        submitButton.disabled = false;
+                    } else {
+                        syncCampusScope();
+                        scheduleAvailabilityCheck();
+                    }
+                };
+                entryTypeRadios.forEach(function (radio) {
+                    radio.addEventListener('change', updateEntryType);
+                });
+
                 venueForm.addEventListener('submit', function (event) {
+                    var selectedEntry = venueForm.querySelector('input[name="entry_type"]:checked');
+                    if (selectedEntry && selectedEntry.value === 'advisory') return;
                     if (availPanel.dataset.state === 'conflict' || availPanel.dataset.state === 'checking') {
                         event.preventDefault();
                         availPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1289,8 +1406,11 @@
                     startInput.focus();
                 });
 
-                // Pre-filled form (edit / duplicate / validation error): check right away
-                runAvailabilityCheck();
+                if (entryTypeRadios.length) {
+                    updateEntryType();
+                } else {
+                    runAvailabilityCheck();
+                }
             }
 
             // ---- Favorite venue quick-select chips ----

@@ -26,6 +26,8 @@ Route::middleware(['auth', 'role:office_viewer'])->prefix('office/calendar-view'
     Route::get('/events/{event}/documents/{documentIndex}', [OfficeCalendarViewerController::class, 'eventDocument'])
         ->whereNumber('documentIndex')
         ->name('office.viewer-calendar.documents.show');
+    Route::get('/advisories/{advisory}/memo', [OfficeCalendarViewerController::class, 'advisoryMemo'])
+        ->name('office.viewer-calendar.advisories.memo');
     Route::post('/logout', [StaffAuthController::class, 'logout'])->name('office.viewer-calendar.logout');
 });
 
@@ -44,6 +46,7 @@ Route::middleware(['auth', 'role:office', 'office.password.change_required'])->p
     Route::get('/requests/detailed-report', [OfficeController::class, 'detailedReport'])->name('office.requests.report.preview');
     Route::get('/requests/detailed-report.pdf', [OfficeController::class, 'downloadDetailedReport'])->name('office.requests.report');
     Route::get('/events/{event}/documents/{documentIndex}', [OfficeController::class, 'eventDocument'])->whereNumber('documentIndex')->name('office.events.documents.show');
+    Route::get('/advisories/{advisory}/memo', [OfficeController::class, 'advisoryMemo'])->name('office.advisories.memo.show');
     Route::post('/request-venue', [OfficeController::class, 'requestVenue'])->name('office.request');
     Route::post('/requests/undo', [OfficeController::class, 'undoRequest'])->name('office.requests.undo');
     Route::post('/requests/redo', [OfficeController::class, 'redoRequest'])->name('office.requests.redo');
@@ -87,6 +90,7 @@ Route::middleware(['auth', 'role:planning_office'])->prefix('planning-office')->
     Route::get('/search', [PlanningOfficeController::class, 'search'])->name('planning_office.search');
     Route::get('/events/{event}', [PlanningOfficeController::class, 'showEvent'])->name('planning_office.events.show');
     Route::get('/events/{event}/documents/{documentIndex}', [PlanningOfficeController::class, 'eventDocument'])->whereNumber('documentIndex')->name('planning_office.events.documents.show');
+    Route::get('/advisories/{advisory}/memo', [PlanningOfficeController::class, 'advisoryMemo'])->name('planning_office.advisories.memo');
     Route::post('/approve/{id}', [EventApprovalController::class, 'approve'])->name('planning_office.approve');
     Route::post('/reject/{id}', [EventApprovalController::class, 'reject'])->name('planning_office.reject');
     Route::post('/return/{id}', [EventApprovalController::class, 'returnForRevision'])->name('planning_office.return');

@@ -4,12 +4,13 @@ namespace App\Services;
 
 use App\Models\ActivityLog;
 use App\Models\EventRequest;
+use App\Models\PlanningOfficeAdvisory;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * Builds everything the Planning Office dashboard shows, from real event requests.
+ * Builds the Planning Office dashboard from real event requests and published advisories.
  *
  * Filters:
  *  - office: one of the listed office accounts, or null for all submitting offices.
@@ -41,6 +42,12 @@ class PlanningOfficeDashboard
             ->filter(fn (EventRequest $e) => $inOffice($e)
                 && $e->end_datetime >= $academicYearStart
                 && $e->start_datetime <= $academicYearEnd)
+            ->values();
+        $advisoryOfficeBucket = fn (PlanningOfficeAdvisory $advisory) => User::PLANNING_OFFICE_ACCOUNT_LABELS[$advisory->creator?->email ?? ''] ?? 'Other offices';
+        $officeAdvisories = PlanningOfficeAdvisory::with('creator')
+            ->whereBetween('created_at', [$academicYearStart, $academicYearEnd])
+            ->get()
+            ->filter(fn (PlanningOfficeAdvisory $advisory) => ! $office || $advisoryOfficeBucket($advisory) === $office)
             ->values();
         $overviewEvents = $officeEvents;
         $filtered = $officeEvents->filter($inRange)->values();
@@ -104,7 +111,10 @@ class PlanningOfficeDashboard
             'conflicts' => $conflicts,
             'upcoming' => $approved->filter(fn ($e) => $e->start_datetime > $now)->take(7)->values(),
             // The calendar is navigated by month, so it ignores the date range (office filter still applies)
-            'calendarEvents' => $this->calendarEvents($officeEvents),
+            'calendarEvents' => $this->calendarEvents($officeEvents)
+                ->concat($this->calendarAdvisories($officeAdvisories))
+                ->sortBy(fn (array $event) => Carbon::parse($event['start'])->getTimestamp())
+                ->values(),
             'charts' => $this->charts($filtered, $approved, $from, $to, $academicYearStart, $academicYearEnd),
             'activity' => ActivityLog::whereIn('action', self::ACTIVITY_ACTIONS)
                 ->whereBetween('created_at', [$academicYearStart, $academicYearEnd])
@@ -213,6 +223,35 @@ class PlanningOfficeDashboard
                 ];
             })
             ->values();
+    }
+
+    private function calendarAdvisories(Collection $advisories): Collection
+    {
+        return $advisories->map(function (PlanningOfficeAdvisory $advisory) {
+            $creator = $advisory->creator;
+
+            return [
+                'title' => 'Advisory: ' . $advisory->subject,
+                'start' => $advisory->created_at->toDateString(),
+                'all_day' => true,
+                'kind' => 'advisory',
+                'description' => null,
+                'venue' => null,
+                'office' => $creator?->name ?? 'Planning Office',
+                'office_filter' => User::PLANNING_OFFICE_ACCOUNT_LABELS[$creator?->email ?? ''] ?? 'Other offices',
+                'event_for' => $advisory->event_for,
+                'attention_to' => $advisory->attention_to,
+                'advisory_no' => $advisory->office_advisory_no,
+                'series' => $advisory->series_text,
+                'color' => '#b45309',
+                'documents' => $advisory->memo_path
+                    ? [[
+                        'label' => 'Download advisory memo',
+                        'url' => route('planning_office.advisories.memo', $advisory),
+                    ]]
+                    : [],
+            ];
+        });
     }
 
     private function charts(

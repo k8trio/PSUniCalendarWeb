@@ -223,9 +223,49 @@
 
     <h1>{{ $reportTitle }}</h1>
     <p class="report-meta">
-        Generated {{ now()->format('F j, Y g:i A') }} · {{ $events->count() }} event(s)
+        Generated {{ now()->format('F j, Y g:i A') }} · {{ $events->count() }} event(s) · {{ $advisories->count() }} advisory(ies)
     </p>
 
+    <h2>Planning Office Advisories</h2>
+    @if($advisories->isEmpty())
+        <p class="empty">No Planning Office advisories have been added.</p>
+    @else
+        <table class="event-table">
+            <thead>
+                <tr>
+                    <th style="width: 17%">Office Advisory No.</th>
+                    <th style="width: 14%">Series</th>
+                    <th style="width: 25%">Subject</th>
+                    <th style="width: 17%">When Posted</th>
+                    <th style="width: 27%">Advisory Memo</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($advisories as $advisory)
+                    <tr>
+                        <td class="advisory-number">{{ $advisory->office_advisory_no ?: '—' }}</td>
+                        <td>{{ $advisory->series_text ?: '—' }}</td>
+                        <td class="subject">{{ $advisory->subject }}</td>
+                        <td>
+                            {{ $advisory->created_at?->format('M j, Y') ?: '—' }}
+                            @if($advisory->created_at)
+                                <span class="posted-time">{{ $advisory->created_at->format('g:i A') }}</span>
+                            @endif
+                        </td>
+                        <td>
+                            @if($advisory->memo_path && \Illuminate\Support\Facades\Storage::disk('public')->exists($advisory->memo_path))
+                                <a class="memo-link" href="{{ route('planning_office.advisories.memo', $advisory) }}">{{ basename($advisory->memo_original_name ?: $advisory->memo_path) }}</a>
+                            @else
+                                <span class="memo-unavailable">No memo attached</span>
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
+    <h2>Planning Office Added Events</h2>
     @if($events->isEmpty())
         <p class="empty">No events added directly by the Planning Office were found.</p>
     @else

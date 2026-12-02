@@ -3,9 +3,9 @@
  *
  * Used by the public calendar, the Office dashboard, the Admin dashboard and the
  * Planning Office dashboard. It:
- *   - shows events across all dates they cover,
- *   - opens a details window when an event is clicked (with the full start and end),
- *   - lists events that occur on a clicked day, including multi-day events.
+ *   - shows supplied calendar entries across all dates they cover, including all-day advisories,
+ *   - opens a details window when an entry is clicked,
+ *   - lists entries that occur on a clicked day, including multi-day events.
  *
  * Times: the app stores dates exactly as they were typed (e.g. 8:00 AM) but Laravel
  * serialises them as UTC. Everything here is therefore displayed in UTC so the
@@ -65,6 +65,7 @@
 
     function whenText(ev) {
         var s = span(ev);
+        if (ev.all_day) return fmtDay(s.start) + ' · All day';
         if (s.totalDays === 1) {
             return fmtDay(s.start) + ' · ' + fmtTime(s.start) + ' – ' + fmtTime(s.end);
         }
@@ -117,28 +118,40 @@
         var m = ensureModal();
         var s = span(ev);
         var multi = s.totalDays > 1;
+        var isAdvisory = ev.kind === 'advisory';
 
-        m.querySelector('.ec-modal__eyebrow').textContent = 'Event details';
+        m.querySelector('.ec-modal__eyebrow').textContent = isAdvisory ? 'Advisory' : 'Event details';
         m.querySelector('.ec-modal__title').textContent = ev.title || 'Untitled event';
         m.querySelector('.ec-modal__body').onclick = null;
 
         var html = '';
-        if (multi) {
-            html += '<p class="ec-duration">Multi-day event · ' + s.totalDays + ' days</p>';
+        if (isAdvisory) {
+            html += '<dl class="ec-details">';
+            html += row('Published', esc(fmtDay(s.start)));
+            if (ev.advisory_no) html += row('Advisory No.', esc(ev.advisory_no));
+            if (ev.series) html += row('Series', esc(ev.series));
+            if (ev.event_for) html += row('For', esc(ev.event_for));
+            if (ev.attention_to) html += row('Attention', esc(ev.attention_to));
+            if (ev.office) html += row('Published by', esc(ev.office));
+            html += '</dl>';
+        } else {
+            if (multi) {
+                html += '<p class="ec-duration">Multi-day event · ' + s.totalDays + ' days</p>';
+            }
+            html += '<dl class="ec-details">';
+            html += row('Starts', esc(fmtDay(s.start)) + '<span class="ec-time">' + esc(fmtTime(s.start)) + '</span>');
+            html += row('Ends', esc(fmtDay(s.end)) + '<span class="ec-time">' + esc(fmtTime(s.end)) + '</span>');
+            html += row('Venue', esc(ev.venue || 'Venue TBD'));
+            if (ev.campus) html += row('Campus', esc(ev.campus));
+            if (ev.university_wide !== undefined) {
+                html += row('Open to', ev.university_wide ? 'All campuses' : 'This campus only');
+            }
+            if (ev.office) html += row('Organizer', esc(ev.office));
+            if (ev.status_label) html += row('Status', esc(ev.status_label));
+            html += '</dl>';
+            html += '<div class="ec-description"><p class="ec-description__label">Description</p><p>' +
+                (ev.description ? esc(ev.description) : '<span class="ec-muted">No description provided.</span>') + '</p></div>';
         }
-        html += '<dl class="ec-details">';
-        html += row('Starts', esc(fmtDay(s.start)) + '<span class="ec-time">' + esc(fmtTime(s.start)) + '</span>');
-        html += row('Ends', esc(fmtDay(s.end)) + '<span class="ec-time">' + esc(fmtTime(s.end)) + '</span>');
-        html += row('Venue', esc(ev.venue || 'Venue TBD'));
-        if (ev.campus) html += row('Campus', esc(ev.campus));
-        if (ev.university_wide !== undefined) {
-            html += row('Open to', ev.university_wide ? 'All campuses' : 'This campus only');
-        }
-        if (ev.office) html += row('Organizer', esc(ev.office));
-        if (ev.status_label) html += row('Status', esc(ev.status_label));
-        html += '</dl>';
-        html += '<div class="ec-description"><p class="ec-description__label">Description</p><p>' +
-            (ev.description ? esc(ev.description) : '<span class="ec-muted">No description provided.</span>') + '</p></div>';
         if (Array.isArray(ev.documents) && ev.documents.length) {
             html += '<div class="ec-description"><p class="ec-description__label">Advisory Memo / Supporting Evidence</p><ul class="ec-documents">';
             ev.documents.forEach(function (document) {
@@ -155,22 +168,26 @@
         m.querySelector('.ec-modal__close').focus();
     }
 
-    /** Several events start on the clicked day: list them, click one for its details. */
+    /** Several calendar items fall on the clicked day: list them, click one for its details. */
     function openDayModal(key, events) {
         var m = ensureModal();
         var body = m.querySelector('.ec-modal__body');
 
-        m.querySelector('.ec-modal__eyebrow').textContent = events.length + ' events';
+        m.querySelector('.ec-modal__eyebrow').textContent = events.length + ' calendar items';
         m.querySelector('.ec-modal__title').textContent = fmt(keyToDate(key), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
         body.innerHTML = events.map(function (ev, i) {
             var s = span(ev);
+            var when = ev.all_day ? 'All day' : fmtTime(s.start) + (s.totalDays > 1
+                ? ' · ' + s.totalDays + ' days'
+                : ' – ' + fmtTime(s.end));
+            var venue = ev.kind === 'advisory' ? 'Advisory' : (ev.venue || 'Venue TBD');
             return '<button type="button" class="ec-item" data-ec-index="' + i + '">' +
                 '<span class="ec-item__top">' +
                     '<span class="ec-item__title">' + esc(ev.title || 'Untitled event') + '</span>' +
-                    '<span class="ec-item__venue">' + esc(ev.venue || 'Venue TBD') + '</span>' +
+                    '<span class="ec-item__venue">' + esc(venue) + '</span>' +
                 '</span>' +
-                '<span class="ec-item__when">' + esc(fmtTime(s.start) + (s.totalDays > 1 ? ' · ' + s.totalDays + ' days' : ' – ' + fmtTime(s.end))) + '</span>' +
+                '<span class="ec-item__when">' + esc(when) + '</span>' +
                 '<span class="ec-item__more">View details →</span>' +
             '</button>';
         }).join('');
@@ -211,9 +228,13 @@
             var fcEvent = {
                 title: ev.title || 'Untitled event',
                 start: ev.start,
-                end: ev.end || ev.start,
                 extendedProps: { raw: ev }
             };
+            if (ev.all_day) {
+                fcEvent.allDay = true;
+            } else {
+                fcEvent.end = ev.end || ev.start;
+            }
             // Optional per-event look (e.g. Planning Office: pending / conflict / university-wide)
             if (ev.color) fcEvent.backgroundColor = fcEvent.borderColor = ev.color;
             if (ev.class_names) fcEvent.classNames = ev.class_names;
@@ -230,16 +251,16 @@
 
         // Panel before any date is clicked
         function renderPrompt() {
-            if (opts.listLabelEl) opts.listLabelEl.textContent = 'Event details';
+            if (opts.listLabelEl) opts.listLabelEl.textContent = 'Calendar details';
             if (opts.listEl) {
                 opts.listEl.innerHTML = '<div class="ec-empty ec-prompt">' +
                     '<span class="ec-prompt__icon" aria-hidden="true">📅</span>' +
-                    'Click a date on the calendar to see its events.' +
+                    'Click a date on the calendar to see its items.' +
                 '</div>';
             }
         }
 
-        // "Events for <date>" panel
+        // Calendar items for the selected date
         function renderDay(key) {
             selectedKey = key;
             if (!opts.listEl) return;
@@ -247,25 +268,26 @@
             var matches = eventsOn(key);
 
             if (opts.listLabelEl) {
-                opts.listLabelEl.textContent = 'Events for ' + fmt(keyToDate(key), { month: 'long', day: 'numeric', year: 'numeric' });
+                opts.listLabelEl.textContent = 'Calendar items for ' + fmt(keyToDate(key), { month: 'long', day: 'numeric', year: 'numeric' });
             }
 
             if (!matches.length) {
-                opts.listEl.innerHTML = '<div class="ec-empty">No events scheduled for this date.</div>';
+                opts.listEl.innerHTML = '<div class="ec-empty">No calendar items scheduled for this date.</div>';
                 return;
             }
 
             opts.listEl.innerHTML = matches.map(function (ev, i) {
                 var s = span(ev);
-                var when = s.totalDays === 1
+                var when = ev.all_day ? 'All day' : s.totalDays === 1
                     ? fmtTime(s.start) + ' – ' + fmtTime(s.end)
                     : s.totalDays + '-day event · ' + fmtTime(s.start) + ' → ' +
                       fmt(s.end, { weekday: 'short', month: 'short', day: 'numeric' }) + ', ' + fmtTime(s.end);
+                var venue = ev.kind === 'advisory' ? 'Advisory' : (ev.venue || 'Venue TBD');
 
                 return '<button type="button" class="ec-item" data-ec-index="' + i + '">' +
                     '<span class="ec-item__top">' +
                         '<span class="ec-item__title">' + esc(ev.title || 'Untitled event') + '</span>' +
-                        '<span class="ec-item__venue">' + esc(ev.venue || 'Venue TBD') + '</span>' +
+                        '<span class="ec-item__venue">' + esc(venue) + '</span>' +
                     '</span>' +
                     '<span class="ec-item__when">' + esc(when) + '</span>' +
                     '<span class="ec-item__more">View details →</span>' +

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\EventRequest;
+use App\Models\PlanningOfficeAdvisory;
 use App\Models\User;
 use App\Models\Venue;
 use App\Services\EventConflictChecker;
@@ -48,6 +49,13 @@ class PlanningOfficeController extends Controller
         EventConflictChecker $conflictChecker,
         GoogleCalendarEventService $calendar
     ) {
+        $request->validate([
+            'entry_type' => ['sometimes', 'required', Rule::in(['event', 'advisory'])],
+        ]);
+        if ($request->input('entry_type', 'event') === 'advisory') {
+            return $this->storeAdvisory($request);
+        }
+
         $isUniversityWide = $request->boolean('is_university_wide');
         foreach ($request->file('digital_documents', []) as $index => $file) {
             if (! $file instanceof \Illuminate\Http\UploadedFile || $file->isValid()) {
@@ -79,8 +87,6 @@ class PlanningOfficeController extends Controller
 
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
-             'office_advisory_no' => ['nullable', 'string', 'max:255'],
-            'series_text' => ['nullable', 'string', 'max:255'],
             'venue_name' => ['required', 'string', 'max:255'],
             'event_for' => ['nullable', 'string', 'max:5000'],
             'attention_to' => ['nullable', 'string', 'max:5000'],
@@ -133,8 +139,6 @@ class PlanningOfficeController extends Controller
                 $pending = new EventRequest([
                     'name' => $planningOffice->name,
                     'email' => $planningOffice->email,
-                    'office_advisory_no' => $validated['office_advisory_no'] ?? null,
-                    'series_text' => $validated['series_text'] ?? null,
                     'title' => $validated['title'],
                     'venue_name' => $venue,
                     'event_for' => $validated['event_for'] ?? null,
@@ -162,8 +166,6 @@ class PlanningOfficeController extends Controller
             $event = EventRequest::create([
                 'name' => $planningOffice->name,
                 'email' => $planningOffice->email,
-                'office_advisory_no' => $validated['office_advisory_no'] ?? null,
-                'series_text' => $validated['series_text'] ?? null,
                 'title' => $validated['title'],
                 'venue_name' => $venue,
                 'event_for' => $validated['event_for'] ?? null,
@@ -184,6 +186,51 @@ class PlanningOfficeController extends Controller
 
         return redirect()->route('planning_office.add-event')
             ->with('event_added', $validated['title']);
+    }
+
+    private function storeAdvisory(Request $request)
+    {
+        $validated = $request->validate([
+            'office_advisory_no' => ['nullable', 'string', 'max:255'],
+            'series_text' => ['nullable', 'string', 'max:255'],
+            'subject' => ['required', 'string', 'max:255'],
+            'event_for' => ['nullable', 'string', 'max:5000'],
+            'attention_to' => ['nullable', 'string', 'max:5000'],
+            'notify_offices' => ['required', 'array', 'min:1'],
+            'notify_offices.*' => [
+                'integer',
+                'distinct',
+                Rule::exists('users', 'id')->where(fn ($query) => $query->whereIn('role', ['office', 'office_viewer'])),
+            ],
+            'advisory_memo' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:10240'],
+        ], [
+            'notify_offices.required' => 'Select at least one office or suboffice to receive the advisory.',
+            'notify_offices.min' => 'Select at least one office or suboffice to receive the advisory.',
+            'advisory_memo.uploaded' => 'The advisory memo could not be uploaded. Use a PDF, JPG, JPEG, PNG, DOC, or DOCX file no larger than 10 MB, then try again.',
+        ]);
+
+        $memoFile = $request->file('advisory_memo');
+        $memoPath = $memoFile?->store('advisory-memos', 'public');
+        $planningOffice = Auth::user();
+        $recipientIds = $validated['notify_offices'];
+
+        DB::transaction(function () use ($planningOffice, $validated, $memoPath, $memoFile, $recipientIds): void {
+            $advisory = PlanningOfficeAdvisory::create([
+                'created_by' => $planningOffice->id,
+                'office_advisory_no' => $validated['office_advisory_no'] ?? null,
+                'series_text' => $validated['series_text'] ?? null,
+                'subject' => $validated['subject'],
+                'event_for' => $validated['event_for'] ?? null,
+                'attention_to' => $validated['attention_to'] ?? null,
+                'memo_path' => $memoPath,
+                'memo_original_name' => $memoFile?->getClientOriginalName(),
+            ]);
+            $advisory->recipients()->sync($recipientIds);
+            ActivityLog::record($planningOffice->email, 'published', "Published advisory \"{$advisory->subject}\"");
+        });
+
+        return redirect()->route('planning_office.add-event')
+            ->with('advisory_added', $validated['subject']);
     }
 
     public function dashboard(Request $request, PlanningOfficeDashboard $dashboard)
@@ -359,8 +406,9 @@ class PlanningOfficeController extends Controller
     public function planningOfficeAddedEventsReport()
     {
         $events = $this->planningOfficeAddedEventsQuery()->get();
+        $advisories = $this->planningOfficeAdvisoriesQuery()->get();
 
-        return view('superadmin.reports.planning-office-events', compact('events'));
+        return view('superadmin.reports.planning-office-events', compact('events', 'advisories'));
     }
 
     public function downloadPlanningOfficeAddedEventsReport()
@@ -369,7 +417,8 @@ class PlanningOfficeController extends Controller
 
         return Pdf::loadView('reports.planning-office-events', [
             'events' => $this->planningOfficeAddedEventsQuery()->get(),
-            'reportTitle' => 'Planning Office Added Events Detailed Report',
+            'advisories' => $this->planningOfficeAdvisoriesQuery()->get(),
+            'reportTitle' => 'Planning Office Events and Advisories Detailed Report',
             'templateFonts' => $templateFonts,
         ])
             ->setOption('chroot', $templateFonts['chroot'])
@@ -387,6 +436,28 @@ class PlanningOfficeController extends Controller
         return EventRequest::query()
             ->whereIn('email', $planningOfficeEmails)
             ->orderByDesc('start_datetime');
+    }
+
+    private function planningOfficeAdvisoriesQuery()
+    {
+        $planningOfficeIds = User::query()
+            ->where('role', 'planning_office')
+            ->pluck('id');
+
+        return PlanningOfficeAdvisory::query()
+            ->whereIn('created_by', $planningOfficeIds)
+            ->orderByDesc('created_at');
+    }
+
+    public function advisoryMemo(PlanningOfficeAdvisory $advisory)
+    {
+        abort_unless($advisory->memo_path, 404);
+        abort_unless(Storage::disk('public')->exists($advisory->memo_path), 404);
+
+        return Storage::disk('public')->download(
+            $advisory->memo_path,
+            basename($advisory->memo_original_name ?: $advisory->memo_path)
+        );
     }
 
     private function detailedReportData(Request $request): array

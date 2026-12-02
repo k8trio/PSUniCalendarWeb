@@ -50,7 +50,7 @@
                 </a>
                 <a href="{{ route('planning_office.add-event') }}" class="{{ $navClass(request()->routeIs('planning_office.add-event')) }}">
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v6m3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                    <span class="od-nav-text">Add Event</span>
+                    <span class="od-nav-text">Add Event or Advisory</span>
                 </a>
                 <a href="{{ route('planning_office.pending') }}" class="{{ $navClass(request()->routeIs('planning_office.pending')) }}">
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
