@@ -721,6 +721,22 @@ class PlanningOfficeController extends Controller
             ->where('start_datetime', '<=', $academicYearEnd)
             ->orderBy('start_datetime')
             ->get();
+        $officeAdvisories = PlanningOfficeAdvisory::query()
+            ->with(['creator', 'recipients'])
+            ->where(function ($query) use ($office) {
+                $query->where('created_by', $office->id)
+                    ->orWhereHas('recipients', function ($recipients) use ($office) {
+                        $recipients->whereKey($office->id)
+                            ->orWhere('parent_office_id', $office->id);
+                    });
+            })
+            ->where(function ($query) use ($academicYearStart, $academicYearEnd) {
+                $query->whereDate('start_date', '<=', $academicYearEnd->toDateString())
+                    ->whereDate('end_date', '>=', $academicYearStart->toDateString());
+            })
+            ->orderByDesc('start_date')
+            ->orderByDesc('id')
+            ->get();
         $academicYear = [
             'label' => $academicYearStart->format('Y') . '-' . $academicYearEnd->format('Y'),
             'start' => $academicYearStart,
@@ -742,6 +758,7 @@ class PlanningOfficeController extends Controller
             'statusCounts',
             'recentActivity',
             'approvedAcademicYearEvents',
+            'officeAdvisories',
             'academicYear',
         ));
     }

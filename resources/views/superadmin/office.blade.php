@@ -77,6 +77,46 @@
         @endif
     </section>
 
+    <section class="od-card po-academic-year-events">
+        <div class="od-card__head">
+            <div>
+                <h2 class="od-card__title">Advisories · Academic Year {{ $academicYear['label'] }}</h2>
+                <p class="od-card__sub">{{ $academicYear['start']->format('M j, Y') }} – {{ $academicYear['end']->format('M j, Y') }}</p>
+            </div>
+            <span class="od-pill">{{ $officeAdvisories->count() }}</span>
+        </div>
+        @if($officeAdvisories->isEmpty())
+            <p class="od-empty">No advisories published to this office in the current academic year.</p>
+        @else
+            <ul class="po-list">
+                @foreach($officeAdvisories as $advisory)
+                    <li class="po-list__item">
+                        <div>
+                            <p class="po-list__title">{{ $advisory->subject }}</p>
+                            <p class="po-list__meta">
+                                @if($advisory->office_advisory_no)
+                                    Advisory No. {{ $advisory->office_advisory_no }}
+                                @else
+                                    Planning Office Advisory
+                                @endif
+                                @if($advisory->series_text) · {{ $advisory->series_text }} @endif
+                            </p>
+                            @if($advisory->memo_path)
+                                <a class="od-link" href="{{ route('planning_office.advisories.memo', $advisory) }}">{{ $advisory->memo_original_name ?: 'Download advisory memo' }}</a>
+                            @else
+                                <span class="od-muted">No memo attached</span>
+                            @endif
+                        </div>
+                        <div class="po-list__side">
+                            <p class="po-list__date">{{ $advisory->effectiveStartDate()->format('D, M j, Y') }}</p>
+                            <p>to {{ $advisory->effectiveEndDate()->format('D, M j, Y') }}</p>
+                        </div>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
+    </section>
+
     <div class="od-two-col">
         <section class="od-card">
             <div class="od-card__head">
